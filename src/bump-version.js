@@ -42,21 +42,24 @@ const readmeText = (text, version) =>
   replace(new RegExp(`(Stable tag:[ \\t]*)${VERSION}`, 'g'), text, (m) => m[1] + version, '`Stable tag:`');
 
 /**
- * `bump-version <корень> X.Y.Z`. Выход: 0 — версия сменена во всех местах; 2 — честно выполнить нельзя
+ * `bump-version <корень> X.Y.Z [--profile=<каталог>]`. Профиль продукта берётся из корня или из указанного каталога
+ * (так версия проставляется в stage сборки, где нет `bin/`). Выход: 0 — версия сменена во всех местах; 2 — честно выполнить нельзя
  * (формат версии, нет файла, нет места замены); при отказе ни один файл не изменён.
  */
 function run(args, out, err) {
-  if (args.length !== 2) {
-    err.write('Usage: bump-version <корень репозитория> X.Y.Z\n');
+  const profileArg = args.find((a) => a.startsWith('--profile='));
+  const rest = args.filter((a) => a !== profileArg);
+  if (rest.length !== 2) {
+    err.write('Usage: bump-version <корень репозитория> X.Y.Z [--profile=<каталог профиля>]\n');
     return 2;
   }
-  const [root, version] = args;
+  const [root, version] = rest;
   if (!isValidVersion(version)) {
     err.write(`Error: version must match X.Y.Z (got: ${version})\n`);
     return 2;
   }
   try {
-    const ctx = detect(root);
+    const ctx = detect(root, profileArg ? profileArg.slice(10) : root);
     const files = [ctx.mainFile, 'includes/bootstrap.php'];
     if (ctx.hasReadmeStableTag) {
       files.push('readme.txt');

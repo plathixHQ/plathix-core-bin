@@ -6,15 +6,16 @@ const path = require('node:path');
 /**
  * Контекст плагина по корню репозитория: слаг — имя главного файла (единственный `*.php` в корне
  * с заголовком `Plugin Name:`); различия продукта — данные его профиля `bin/product-profile.json`
- * (`version_constant`, `readme_stable_tag`, необязательно `ci_cache_leaf`, `pre_build_checks`). Пакет не содержит знаний о конкретных продуктах.
+ * (`version_constant`, `readme_stable_tag`, необязательно `ci_cache_leaf`, `pre_build_checks`); профиль можно взять из другого
+ * каталога (`profileRoot`): в stage сборки `bin/` нет. Пакет не содержит знаний о конкретных продуктах.
  */
-function detect(root) {
+function detect(root, profileRoot = root) {
   const dir = path.resolve(root);
   const names = fs.readdirSync(dir).filter((n) => n.endsWith('.php')).sort();
   for (const name of names) {
     const head = fs.readFileSync(path.join(dir, name), 'utf8').slice(0, 8192);
     if (/^\s*\*\s*Plugin Name:/m.test(head)) {
-      return { root: dir, slug: name.slice(0, -4), mainFile: name, ...readProfile(dir) };
+      return { root: dir, slug: name.slice(0, -4), mainFile: name, ...readProfile(path.resolve(profileRoot)) };
     }
   }
   throw new Error(`не найден главный файл плагина (нет *.php с заголовком "Plugin Name:") в ${dir}`);
