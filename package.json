@@ -1,0 +1,13 @@
+{
+  "name": "core-bin",
+  "version": "0.1.0",
+  "description": "Plathix build and release tooling shared by the Free and PRO repositories (dev dependency, never shipped in a plugin ZIP).",
+  "private": true,
+  "license": "GPL-2.0-or-later",
+  "engines": { "node": ">=20" },
+  "bin": {
+    "bump-version": "bin/bump-version.js",
+    "build-i18n": "bin/build-i18n.js"
+  },
+  "files": ["bin", "src"]
+}
