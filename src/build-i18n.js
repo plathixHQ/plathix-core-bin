@@ -5,7 +5,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { missingTools, normalizePot, merge, canonicalize } = require('./lib/catalog');
 const { mergeBundles } = require('./lib/bundle-merger');
-const { run: exec, which } = require('./lib/run');
+const { run: exec } = require('./lib/run');
+const { resolve: resolveWpCli } = require('./lib/wp-cli');
 
 const REQUIRED_KEYS = ['text_domain', 'locales', 'source_paths', 'exclude_paths', 'bundle_map'];
 const byBytes = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b));
@@ -26,38 +27,22 @@ function loadConfig(root) {
     locales: raw.locales.map(String),
     sourcePaths: raw.source_paths.map(String),
     excludePaths: raw.exclude_paths.map(String),
-    wpCliLocal: typeof raw.wp_cli_local === 'string' && raw.wp_cli_local !== '' ? raw.wp_cli_local : null,
     bundleMap: raw.bundle_map,
+    wpCliLocal: typeof raw.wp_cli_local === 'string' && raw.wp_cli_local !== '' ? raw.wp_cli_local : null,
   };
-}
-
-function wpCliBinary(root, cfg) {
-  if (process.env.WP_CLI_BIN) {
-    return process.env.WP_CLI_BIN;
-  }
-  if (cfg.wpCliLocal !== null) {
-    const local = path.join(root, cfg.wpCliLocal);
-    try {
-      fs.accessSync(local, fs.constants.X_OK);
-      return local;
-    } catch {
-      /* нет локального — берём wp из PATH */
-    }
-  }
-  return 'wp';
 }
 
 /** Проверка инструментов до работы; возвращает текст отказа или null. */
 function prerequisites(root, wp) {
-  const found = wp.includes('/') ? (fs.existsSync(wp) ? wp : null) : which(wp);
-  if (found === null) {
-    return `WP-CLI is required to build translations. Missing command: ${wp}\nInstall WP-CLI with the i18n-command package or set WP_CLI_BIN to its path.`;
+  if (wp === null) {
+    return 'WP-CLI is required to build translations. Missing: vendor/bin/wp, .local-tools/wp-cli/wp-cli.phar, or a system wp (or set WP_CLI_BIN).\nInstall WP-CLI with the i18n-command package.';
   }
-  if (exec(wp, ['i18n', '--help'], { cwd: root }).code !== 0) {
-    return `WP-CLI i18n-command is required. '${wp} i18n' is not available.`;
+  const wpRun = (args, env) => exec(wp.command, [...wp.prefix, ...args], { cwd: root, env: { ...wp.env, ...env } });
+  if (wpRun(['i18n', '--help']).code !== 0) {
+    return `WP-CLI i18n-command is required. '${wp.command} i18n' is not available.`;
   }
-  if (exec(wp, ['help', 'i18n', 'make-json'], { cwd: root, env: { WP_CLI_PAGER: 'cat' } }).output.includes('--purge')) {
-    return "i18n-command is older than v2.7: 'wp i18n make-json' still has --purge (default true)\nand would DELETE JS translations from .po files.\nUse the wp-cli named in bin/build-i18n.config.json (wp_cli_local) or upgrade the i18n-command package.";
+  if (wpRun(['help', 'i18n', 'make-json'], { WP_CLI_PAGER: 'cat' }).output.includes('--purge')) {
+    return "i18n-command is older than v2.7: 'wp i18n make-json' still has --purge (default true)\nand would DELETE JS translations from .po files.\nUse a WP-CLI pinned by composer (vendor/bin/wp) or upgrade the i18n-command package.";
   }
   const missing = missingTools();
   if (missing.length > 0) {
@@ -67,13 +52,13 @@ function prerequisites(root, wp) {
 }
 
 function buildPot(root, cfg, wp, pot, echo) {
-  const r = exec(wp, [
-    'i18n', 'make-pot', '.', pot,
+  const r = exec(wp.command, [
+    ...wp.prefix, 'i18n', 'make-pot', '.', pot,
     `--slug=${cfg.domain}`,
     `--domain=${cfg.domain}`,
     `--include=${cfg.sourcePaths.join(',')}`,
     `--exclude=${cfg.excludePaths.join(',')}`,
-  ], { cwd: root });
+  ], { cwd: root, env: wp.env });
   if (echo) {
     echo.write(r.output);
   }
@@ -166,7 +151,7 @@ function build(root, cfg, wp, dir, out, err) {
       fs.rmSync(path.join(dir, name));
     }
   }
-  const json = exec(wp, ['i18n', 'make-json', `${dir}/`], { cwd: root });
+  const json = exec(wp.command, [...wp.prefix, 'i18n', 'make-json', `${dir}/`], { cwd: root, env: wp.env });
   out.write(json.output);
   if (json.code !== 0) {
     return 1;
@@ -177,7 +162,7 @@ function build(root, cfg, wp, dir, out, err) {
   if (!merged.ok) {
     return 1;
   }
-  const mo = exec(wp, ['i18n', 'make-mo', `${dir}/`], { cwd: root });
+  const mo = exec(wp.command, [...wp.prefix, 'i18n', 'make-mo', `${dir}/`], { cwd: root, env: wp.env });
   out.write(mo.output);
   if (mo.code !== 0) {
     return 1;
@@ -227,7 +212,12 @@ function run(args, out, err) {
     err.write(`i18n config is invalid or missing: ${root}/bin/build-i18n.config.json\n`);
     return 2;
   }
-  const wp = wpCliBinary(root, cfg);
+  // `wp_cli_local` в конфиге — путь к скрипту запуска WP-CLI; корень его репозитория (каталог над `bin/`) и есть
+  // место, где искать WP-CLI (у PRO — соседний Free). Нет ключа — WP-CLI ищется в самом репозитории.
+  const wp = resolveWpCli(cfg.wpCliLocal === null ? root : path.resolve(root, path.dirname(path.dirname(cfg.wpCliLocal))));
+  if (wp !== null && wp.warning) {
+    err.write(`${wp.warning}\n`);
+  }
   const problem = prerequisites(root, wp);
   if (problem !== null) {
     err.write(`${problem}\n`);
