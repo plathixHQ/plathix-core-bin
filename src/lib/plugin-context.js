@@ -5,7 +5,8 @@ const path = require('node:path');
 
 /**
  * Контекст плагина по корню репозитория: слаг — имя главного файла (единственный `*.php` в корне
- * с заголовком `Plugin Name:`). Единственное место, где записаны различия Free и PRO для всех скриптов пакета.
+ * с заголовком `Plugin Name:`); различия продукта — данные его профиля `bin/product-profile.json`
+ * (`version_constant`, `readme_stable_tag`). Пакет не содержит знаний о конкретных продуктах.
  */
 function detect(root) {
   const dir = path.resolve(root);
@@ -13,19 +14,24 @@ function detect(root) {
   for (const name of names) {
     const head = fs.readFileSync(path.join(dir, name), 'utf8').slice(0, 8192);
     if (/^\s*\*\s*Plugin Name:/m.test(head)) {
-      const slug = name.slice(0, -4);
-      const isFree = slug === 'plathix';
-      return {
-        root: dir,
-        slug,
-        mainFile: `${slug}.php`,
-        versionConstant: isFree ? 'PLATHIX_VERSION' : 'PLATHIX_PRO_VERSION',
-        // PRO не на WP.org: у него нет `Stable tag`, это решение продукта, а не факт файловой системы.
-        hasReadmeStableTag: isFree,
-      };
+      return { root: dir, slug: name.slice(0, -4), mainFile: name, ...readProfile(dir) };
     }
   }
   throw new Error(`не найден главный файл плагина (нет *.php с заголовком "Plugin Name:") в ${dir}`);
+}
+
+function readProfile(dir) {
+  const file = path.join(dir, 'bin/product-profile.json');
+  let data;
+  try {
+    data = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    throw new Error(`нет профиля продукта или он не разобран: ${file}`);
+  }
+  if (typeof data.version_constant !== 'string' || data.version_constant === '' || typeof data.readme_stable_tag !== 'boolean') {
+    throw new Error(`в профиле ${file} нужны version_constant (строка) и readme_stable_tag (булево)`);
+  }
+  return { versionConstant: data.version_constant, hasReadmeStableTag: data.readme_stable_tag };
 }
 
 module.exports = { detect };
