@@ -14,7 +14,8 @@
     "ci-node-modules-sync": "bin/ci-node-modules-sync.js",
     "check-library-freshness": "bin/check-library-freshness.js",
     "build-assets": "bin/build-assets.js",
-    "stage-tree": "bin/stage-tree.js"
+    "stage-tree": "bin/stage-tree.js",
+    "strip-comments": "bin/strip-comments.js"
   },
-  "files": ["bin", "src"]
+  "files": ["bin", "src", "php"]
 }
