@@ -6,7 +6,7 @@ const path = require('node:path');
 /**
  * Контекст плагина по корню репозитория: слаг — имя главного файла (единственный `*.php` в корне
  * с заголовком `Plugin Name:`); различия продукта — данные его профиля `bin/product-profile.json`
- * (`version_constant`, `readme_stable_tag`). Пакет не содержит знаний о конкретных продуктах.
+ * (`version_constant`, `readme_stable_tag`, необязательно `ci_cache_leaf`). Пакет не содержит знаний о конкретных продуктах.
  */
 function detect(root) {
   const dir = path.resolve(root);
@@ -31,7 +31,11 @@ function readProfile(dir) {
   if (typeof data.version_constant !== 'string' || data.version_constant === '' || typeof data.readme_stable_tag !== 'boolean') {
     throw new Error(`в профиле ${file} нужны version_constant (строка) и readme_stable_tag (булево)`);
   }
-  return { versionConstant: data.version_constant, hasReadmeStableTag: data.readme_stable_tag };
+  return {
+    versionConstant: data.version_constant,
+    hasReadmeStableTag: data.readme_stable_tag,
+    ciCacheLeaf: typeof data.ci_cache_leaf === 'string' && data.ci_cache_leaf !== '' ? data.ci_cache_leaf : null,
+  };
 }
 
 module.exports = { detect };

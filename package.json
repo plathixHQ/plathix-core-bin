@@ -10,7 +10,8 @@
     "build-i18n": "bin/build-i18n.js",
     "wp-cli-local": "bin/wp-cli-local.js",
     "ci-wp-env-start": "bin/ci-wp-env-start.js",
-    "ci-wp-core-snapshot": "bin/ci-wp-core-snapshot.js"
+    "ci-wp-core-snapshot": "bin/ci-wp-core-snapshot.js",
+    "ci-node-modules-sync": "bin/ci-node-modules-sync.js"
   },
   "files": ["bin", "src"]
 }
