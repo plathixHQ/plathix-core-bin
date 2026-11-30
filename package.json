@@ -11,7 +11,8 @@
     "wp-cli-local": "bin/wp-cli-local.js",
     "ci-wp-env-start": "bin/ci-wp-env-start.js",
     "ci-wp-core-snapshot": "bin/ci-wp-core-snapshot.js",
-    "ci-node-modules-sync": "bin/ci-node-modules-sync.js"
+    "ci-node-modules-sync": "bin/ci-node-modules-sync.js",
+    "check-library-freshness": "bin/check-library-freshness.js"
   },
   "files": ["bin", "src"]
 }
