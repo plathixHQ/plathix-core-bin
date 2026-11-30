@@ -9,7 +9,8 @@
     "bump-version": "bin/bump-version.js",
     "build-i18n": "bin/build-i18n.js",
     "wp-cli-local": "bin/wp-cli-local.js",
-    "ci-wp-env-start": "bin/ci-wp-env-start.js"
+    "ci-wp-env-start": "bin/ci-wp-env-start.js",
+    "ci-wp-core-snapshot": "bin/ci-wp-core-snapshot.js"
   },
   "files": ["bin", "src"]
 }
