@@ -1,4 +1,4 @@
-# core-bin
+# plathix-core-bin
 
 Build and release tooling shared by the Plathix Free and PRO repositories. Node scripts, one npm package, attached to both products as a **dev dependency** (never part of a plugin ZIP). Tests and gates live in `core-tests` (PHP, composer); the tests of these scripts live there too and run them as external programs.
 
