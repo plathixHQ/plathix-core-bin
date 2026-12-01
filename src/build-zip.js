@@ -30,8 +30,8 @@ const stamp = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate(
 const fill = (template, vars) => template.replace(/\{(\w+)\}/g, (_, k) => (k in vars ? vars[k] : fail(`в шаблоне неизвестная переменная {${k}}`)));
 
 /** Первая версия `X.Y.Z` из заголовка главного файла каталога; пусто — заголовка нет. */
-function baseVersion(dir) {
-  const ctx = detect(dir, dir);
+function baseVersion(dir, profileRoot) {
+  const ctx = detect(dir, profileRoot);
   const head = fs.readFileSync(path.join(dir, ctx.mainFile), 'utf8');
   const m = /^ \* Version:[ \t]*([0-9]+\.[0-9]+\.[0-9]+)/m.exec(head);
   return m ? m[1] : fail(`в ${ctx.mainFile} не найдена версия X.Y.Z`);
@@ -322,7 +322,7 @@ function pipeline(root, kind) {
   for (const key of ['dev_only_dirs', 'build_only_paths']) {
     zip[key] = Array.isArray(zip[key]) ? zip[key] : [];
   }
-  const base = baseVersion(path.resolve(root, process.env.PLX_BASE_VERSION_DIR || build.base_version_from || '.'));
+  const base = baseVersion(path.resolve(root, process.env.PLX_BASE_VERSION_DIR || build.base_version_from || '.'), root);
   const now = new Date();
   const stampValue = stamp(now);
   const vars = { kind, build_version: `${base}.${stampValue}`, base_version: base, stamp: stampValue, test_suffix: kind === 'test' ? '-test' : '' };
