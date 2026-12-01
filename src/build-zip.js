@@ -41,7 +41,8 @@ function baseVersion(dir, profileRoot) {
 const bin = (name) => path.join(__dirname, '..', 'bin', `${name}.js`);
 
 function node(script, args, opts = {}) {
-  const r = spawnSync(process.execPath, [script, ...args], { stdio: 'inherit', ...opts });
+  // вывод шагов — в журнал (stderr): стандартный вывод сборки занят отчётом `OUT=…`
+  const r = spawnSync(process.execPath, [script, ...args], { stdio: ['inherit', 2, 'inherit'], ...opts });
   return r.status === null ? 1 : r.status;
 }
 
@@ -317,6 +318,31 @@ STEPS['i18n-copy'] = (c, p) => {
   }
 };
 
+/** Оставшиеся от упавших сборок каталоги stage старше суток удаляются (свежие — чужая идущая сборка — не трогаем). */
+function purgeStaleStages(prefix) {
+  const dir = os.tmpdir();
+  for (const name of fs.readdirSync(dir)) {
+    if (!name.startsWith(`${prefix}.`)) {
+      continue;
+    }
+    const full = path.join(dir, name);
+    try {
+      const st = fs.statSync(full);
+      if (st.isDirectory() && Date.now() - st.mtimeMs > 24 * 3600 * 1000) {
+        fs.rmSync(full, { recursive: true, force: true });
+      }
+    } catch {
+      /* исчез между чтением и проверкой */
+    }
+  }
+}
+
+/** Размер файла для отчёта: как `du -h --apparent-size`. */
+function humanSize(file) {
+  const r = exec('du', ['-h', '--apparent-size', file]);
+  return r.code === 0 ? r.output.split(/\s/)[0] : '?';
+}
+
 function pipeline(root, kind) {
   const build = readJson(path.join(root, 'bin/build-profile.json'), 'профиль сборки');
   const zip = readJson(path.join(root, 'bin/zip-profile.json'), 'профиль состава');
@@ -331,6 +357,7 @@ function pipeline(root, kind) {
   const latest = path.join(root, fill(build.latest, vars));
 
   fs.mkdirSync(path.join(root, 'builds'), { recursive: true });
+  purgeStaleStages(build.stage_prefix);
   const stageRoot = fs.mkdtempSync(path.join(os.tmpdir(), `${build.stage_prefix}.`));
   const stageDir = path.join(stageRoot, build.top_dir);
   fs.mkdirSync(stageDir);
@@ -374,7 +401,7 @@ function pipeline(root, kind) {
       fail(`could not replace the alias ${latest} — the artifact was withdrawn from builds/.`);
     }
     ok = true;
-    return { out, latest, base, stamp: stampValue, buildVersion: vars.build_version, sha: sealed };
+    return { out, latest, base, stamp: stampValue, buildVersion: vars.build_version, sha: sealed, size: humanSize(out) };
   } finally {
     if (c.i18nDir) {
       fs.rmSync(c.i18nDir, { recursive: true, force: true });
@@ -418,7 +445,7 @@ function run(argv, out, err) {
     }
     fs.writeFileSync(lockFileOf(root), `${process.pid} ${new Date().toISOString()}\n`);
     const r = pipeline(root, kindArg);
-    out.write(`OUT=${r.out}\nLATEST=${r.latest}\nPLUGIN_VERSION=${r.base}\nSTAMP=${r.stamp}\nBUILD_VERSION=${r.buildVersion}\nSHA256=${r.sha}\n`);
+    out.write(`OUT=${r.out}\nLATEST=${r.latest}\nPLUGIN_VERSION=${r.base}\nSTAMP=${r.stamp}\nBUILD_VERSION=${r.buildVersion}\nSHA256=${r.sha}\nSIZE=${r.size}\n`);
     return 0;
   } catch (e) {
     err.write(`${e.message}\n`);
