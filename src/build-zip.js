@@ -225,22 +225,57 @@ STEPS['normalize-permissions'] = (c) => {
 
 const sha256 = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 
-/** Шлюзы проверок: команды продукта (`vendor/bin/<имя>`), подстановки `{repo}`, `{zip}`, `{stage}`, `{version}`. */
-function runGates(c, zip, unpacked) {
-  for (const gate of c.build.verify || []) {
-    const [name, ...rest] = gate;
-    const command = path.join(c.root, 'vendor/bin', name);
-    if (!fs.existsSync(command)) {
-      fail(`the verification command ${name} is not installed (${command}) — the artifact cannot be considered verified.`);
-    }
-    const args = rest.map((a) => fill(a, { repo: c.root, zip, stage: unpacked, version: c.baseVersion }));
-    const r = exec(command, args, { cwd: c.root });
-    if (r.code !== 0) {
-      process.stderr.write(r.output);
-      fail(`the verification ${name} failed (rc=${r.code}).`);
-    }
+/** Команда проверки продукта (`vendor/bin/<имя>`); подстановки `{repo}`, `{zip}`, `{stage}`, `{tree}`, `{i18n}`, `{version}`. */
+function runGate(c, name, args, vars) {
+  const command = path.join(c.root, 'vendor/bin', name);
+  if (!fs.existsSync(command)) {
+    fail(`the verification command ${name} is not installed (${command}) — the artifact cannot be considered verified.`);
+  }
+  const all = { repo: c.root, tree: c.tree, i18n: c.i18nDir || '', version: c.baseVersion, ...vars };
+  const r = exec(command, args.map((a) => fill(a, all)), { cwd: c.root });
+  if (r.code !== 0) {
+    process.stderr.write(r.output);
+    fail(`the verification ${name} failed (rc=${r.code}).`);
   }
 }
+
+/** Шлюзы проверок готового артефакта: список `verify` профиля. */
+function runGates(c, zip, unpacked) {
+  for (const [name, ...rest] of c.build.verify || []) {
+    runGate(c, name, rest, { zip, stage: unpacked });
+  }
+}
+
+/** Проверка в середине сборки: команда продукта над текущим деревом. */
+STEPS.gate = (c, p) => runGate(c, p.command, p.args || [], {});
+
+/** Сборка переводов во временный каталог (`build-i18n --out`); для release ещё и сверка каталога с генератором. */
+STEPS['i18n-build'] = (c) => {
+  c.i18nDir = fs.mkdtempSync(path.join(os.tmpdir(), 'plx-i18n-build-'));
+  if (node(bin('build-i18n'), [c.root, `--out=${c.i18nDir}`]) !== 0) {
+    process.stderr.write('\nBUILD BLOCKED: build-i18n failed — translations could not be built (see above).\n');
+    fail('build-i18n failed');
+  }
+  if (c.kind === 'release' && node(bin('build-i18n'), [c.root, '--check']) !== 0) {
+    process.stderr.write('\nBUILD BLOCKED: the committed translation catalog is not in sync with the code (see above).\n');
+    fail('translation catalog out of sync');
+  }
+};
+
+/** Собранные переводы — в дерево (`languages/`): зеркало каталога сборки, затем удаление исходников `.po`, `.pot` по списку. */
+STEPS['i18n-copy'] = (c, p) => {
+  if (!c.i18nDir) {
+    fail('i18n-copy: i18n-build did not run');
+  }
+  const to = path.join(c.tree, p.to || 'languages');
+  fs.rmSync(to, { recursive: true, force: true });
+  fs.cpSync(c.i18nDir, to, { recursive: true });
+  for (const name of fs.readdirSync(to)) {
+    if ((p.drop || []).some((ext) => name.endsWith(ext))) {
+      fs.rmSync(path.join(to, name), { force: true });
+    }
+  }
+};
 
 function pipeline(root, kind) {
   const build = readJson(path.join(root, 'bin/build-profile.json'), 'профиль сборки');
@@ -301,6 +336,9 @@ function pipeline(root, kind) {
     ok = true;
     return { out, latest, base, stamp: stampValue, buildVersion: vars.build_version, sha: sealed };
   } finally {
+    if (c.i18nDir) {
+      fs.rmSync(c.i18nDir, { recursive: true, force: true });
+    }
     if (ok) {
       fs.rmSync(stageRoot, { recursive: true, force: true });
     } else {
