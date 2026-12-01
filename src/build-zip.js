@@ -9,6 +9,7 @@ const { detect } = require('./lib/plugin-context');
 const { stageTrackedTree, removeTestFiles, removeSourceOnlyFiles } = require('./lib/stage-tree');
 const { run: exec } = require('./lib/run');
 const { matches } = require('./lib/fnmatch');
+const { which } = require('./lib/run');
 
 const STEPS = {};
 
@@ -410,14 +411,61 @@ function run(argv, out, err) {
     err.write('Usage: build-zip <корень репозитория> [test|release]\n');
     return 2;
   }
+  const root = path.resolve(rootArg);
   try {
-    const r = pipeline(path.resolve(rootArg), kindArg);
+    if (process.env.PLX_BUILD_LOCK_HELD !== '1') {
+      return underLock(root, argv, err);
+    }
+    fs.writeFileSync(lockFileOf(root), `${process.pid} ${new Date().toISOString()}\n`);
+    const r = pipeline(root, kindArg);
     out.write(`OUT=${r.out}\nLATEST=${r.latest}\nPLUGIN_VERSION=${r.base}\nSTAMP=${r.stamp}\nBUILD_VERSION=${r.buildVersion}\nSHA256=${r.sha}\n`);
     return 0;
   } catch (e) {
     err.write(`${e.message}\n`);
     return 1;
   }
+}
+
+const lockSettings = (root) => {
+  const build = readJson(path.join(root, 'bin/build-profile.json'), 'профиль сборки');
+  return { file: path.resolve(root, build.lock_file || '.build.lock'), timeout: Number(build.lock_timeout_sec || 900) };
+};
+
+function lockFileOf(root) {
+  return lockSettings(root).file;
+}
+
+/**
+ * Сборки одного дерева идут по очереди: процесс перезапускает себя под `flock` (ядро снимает блокировку при гибели
+ * процесса, мёртвой блокировки не бывает). Занято — ждём до `lock_timeout_sec` профиля и называем держателя.
+ * Нет `flock` — отказ (fail-closed).
+ */
+function underLock(root, argv, err) {
+  if (which('flock') === null) {
+    err.write('[build] flock not found — the build lock cannot be taken, build cancelled (fail-closed). Install util-linux (flock).\n');
+    return 1;
+  }
+  const { file, timeout } = lockSettings(root);
+  const self = path.join(__dirname, '..', 'bin', 'build-zip.js');
+  const env = { ...process.env, PLX_BUILD_LOCK_HELD: '1' };
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const attempt = (flags) => spawnSync('flock', [...flags, '-E', '99', file, process.execPath, self, ...argv], { stdio: 'inherit', env }).status;
+  let rc = attempt(['-n']);
+  if (rc === 99) {
+    let holder = '';
+    try {
+      holder = fs.readFileSync(file, 'utf8').split('\n')[0];
+    } catch {
+      holder = '';
+    }
+    err.write(`[build] a build is already running in this tree (${holder || 'holder unknown'}); waiting up to ${timeout}s...\n`);
+    rc = attempt(['-w', String(timeout)]);
+    if (rc === 99) {
+      err.write(`[build] ${file} was not released within ${timeout}s (held by ${holder || 'holder unknown'}) — build cancelled.\n`);
+      return 1;
+    }
+  }
+  return rc === null ? 1 : rc;
 }
 
 module.exports = { run, STEPS };
