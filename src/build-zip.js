@@ -53,14 +53,129 @@ STEPS['build-assets'] = (c) => {
   }
 };
 
-STEPS.stage = (c) => {
-  const excludes = [...(c.build.excludes || []), ...c.zip.dev_only_dirs.map((d) => `${d}/*`)];
-  stageTrackedTree(c.root, c.stageDir, { deleteMode: true, excludes });
+/** Рабочая площадка (`src`): исходники, vendor и scoper собираются здесь, итоговое дерево получается шагом `assemble`. */
+STEPS['work-tree'] = (c) => {
+  c.tree = path.join(c.stageRoot, 'src');
+  fs.mkdirSync(c.tree, { recursive: true });
 };
 
-STEPS['strip-tests'] = (c) => removeTestFiles(c.stageDir);
+STEPS.stage = (c) => {
+  const excludes = [...(c.build.excludes || []), ...c.zip.dev_only_dirs.map((d) => `${d}/*`)];
+  stageTrackedTree(c.root, c.tree, { deleteMode: true, excludes });
+};
 
-STEPS['strip-source-only'] = (c) => removeSourceOnlyFiles(c.stageDir);
+/** Итоговое дерево = рабочее без исключений сборки (`rsync -a --delete --exclude`; правила — как у `rsync`). */
+STEPS.assemble = (c, p) => {
+  const excludes = [...(p.excludes || []), ...c.zip.dev_only_dirs.map((d) => `${d}/*`)];
+  const r = exec('rsync', ['-a', '--delete', ...excludes.map((e) => `--exclude=${e}`), `${c.tree}/`, `${c.stageDir}/`]);
+  if (r.code !== 0) {
+    fail(`assemble failed: ${r.output.trim()}`);
+  }
+  c.tree = c.stageDir;
+  for (const rel of p.remove || []) {
+    fs.rmSync(path.join(c.stageDir, rel), { recursive: true, force: true });
+  }
+};
+
+STEPS.remove = (c, p) => {
+  for (const rel of p.paths || []) {
+    fs.rmSync(path.join(c.tree, rel), { recursive: true, force: true });
+  }
+};
+
+/** Runtime-зависимости composer в дерево: `composer install --no-dev --no-scripts --no-plugins -o`. */
+STEPS['composer-install'] = (c) => {
+  const r = exec('composer', ['install', `--working-dir=${c.tree}`, '--no-dev', '--no-scripts', '--no-plugins', '-o']);
+  fs.writeFileSync(c.composerLog, r.output);
+  if (r.code !== 0) {
+    process.stderr.write(`composer install (runtime vendor) failed — log below:\n${r.output}\n`);
+    fail('composer install failed');
+  }
+};
+
+/** Приведение к виду `json_encode(JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES)`: четыре пробела и `\uXXXX` для не-ASCII. */
+const phpPretty = (data) => JSON.stringify(data, null, 4).replace(/[^\x00-\x7f]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
+
+/** Реестр `installed.json` берёт autoload пакетов из их собственных `composer.json` после переименования пространств имён. */
+function syncRegistry(tree) {
+  const registry = path.join(tree, 'vendor/composer/installed.json');
+  if (!fs.existsSync(registry)) {
+    fail(`installed.json not found: ${registry}`);
+  }
+  const data = JSON.parse(fs.readFileSync(registry, 'utf8'));
+  let patched = 0;
+  (data.packages || []).forEach((pkg, i) => {
+    const manifest = path.join(tree, 'vendor', pkg.name, 'composer.json');
+    if (!fs.existsSync(manifest)) {
+      return;
+    }
+    const actual = JSON.parse(fs.readFileSync(manifest, 'utf8')).autoload?.['psr-4'] ?? null;
+    const listed = pkg.autoload?.['psr-4'] ?? null;
+    if (actual && listed && JSON.stringify(actual) !== JSON.stringify(listed)) {
+      data.packages[i].autoload['psr-4'] = actual;
+      patched += 1;
+    }
+  });
+  fs.writeFileSync(registry, phpPretty(data));
+  return patched;
+}
+
+/** Изоляция vendor и src через php-scoper, затем синхронизация реестра и повторный `dump-autoload`. */
+STEPS['scope-vendor'] = (c) => {
+  const scoper = path.join(c.root, 'tools/vendor/bin/php-scoper');
+  if (!fs.existsSync(scoper)) {
+    process.stderr.write(`php-scoper not found (${scoper}) — vendor isolation is impossible, build stopped.\nInstall the build-tooling dependencies: composer install --working-dir=tools\n`);
+    fail('php-scoper not found');
+  }
+  const scoped = path.join(c.stageRoot, 'scoped');
+  fs.rmSync(scoped, { recursive: true, force: true });
+  const r = exec(scoper, ['add-prefix', `--config=${path.join(c.root, 'scoper.inc.php')}`, `--working-dir=${c.tree}`, `--output-dir=${scoped}`, '--force', '--quiet']);
+  fs.appendFileSync(c.composerLog, r.output);
+  if (r.code !== 0) {
+    process.stderr.write(`php-scoper failed — log below:\n${fs.readFileSync(c.composerLog, 'utf8')}\n`);
+    fail('php-scoper failed');
+  }
+  for (const sub of ['src', 'vendor']) {
+    if (fs.existsSync(path.join(scoped, sub))) {
+      fs.cpSync(path.join(scoped, sub), path.join(c.tree, sub), { recursive: true, force: true, preserveTimestamps: true });
+    }
+  }
+  fs.rmSync(scoped, { recursive: true, force: true });
+  const patched = syncRegistry(c.tree);
+  fs.appendFileSync(c.composerLog, `scoped registry: packages synchronised = ${patched}\n`);
+  const dump = exec('composer', ['dump-autoload', `--working-dir=${c.tree}`, '--no-dev', '-o']);
+  fs.appendFileSync(c.composerLog, dump.output);
+  if (dump.code !== 0) {
+    process.stderr.write(`dump-autoload after scoper failed — log below:\n${fs.readFileSync(c.composerLog, 'utf8')}\n`);
+    fail('dump-autoload failed');
+  }
+};
+
+/** `BUILD_INFO` в итоговом дереве: коммит, грязное ли дерево, время; для release грязное дерево блокирует сборку. */
+STEPS['build-info'] = (c) => {
+  const git = (...a) => exec('git', ['-C', c.root, ...a]);
+  const commit = git('rev-parse', 'HEAD').output.trim();
+  const dirty = git('status', '--porcelain', '-uno').output.trim() !== '';
+  if (c.kind === 'release' && dirty) {
+    process.stderr.write(`\nBUILD BLOCKED: working tree is dirty. Commit changes before cutting a release.\n${git('status', '--short', '-uno').output}`);
+    fail('working tree is dirty');
+  }
+  const d = new Date();
+  const lines = [`commit=${commit}`, `dirty=${dirty}`, `built_at=${stamp(d).slice(0, 8)}-${stamp(d).slice(8)}`];
+  if (c.kind !== 'release') {
+    let name = path.basename(c.root);
+    if (name.startsWith('.')) {
+      name = `${path.basename(path.dirname(c.root))}/${name}`;
+    }
+    const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
+    lines.push(`source_root=${name}`, `branch=${branch.code === 0 ? branch.output.trim() : 'unknown'}`);
+  }
+  fs.writeFileSync(path.join(c.stageDir, 'BUILD_INFO'), `${lines.join('\n')}\n`);
+};
+
+STEPS['strip-tests'] = (c) => removeTestFiles(c.tree);
+
+STEPS['strip-source-only'] = (c) => removeSourceOnlyFiles(c.tree);
 
 STEPS['generated-assets'] = (c) => {
   for (const sub of ['css', 'js']) {
@@ -68,13 +183,13 @@ STEPS['generated-assets'] = (c) => {
     if (!fs.existsSync(from) || fs.readdirSync(from).length === 0) {
       fail(`${from} is missing or empty — run build-assets first.`);
     }
-    fs.rmSync(path.join(c.stageDir, 'assets', sub), { recursive: true, force: true });
-    fs.cpSync(from, path.join(c.stageDir, 'assets', sub), { recursive: true, preserveTimestamps: true });
+    fs.rmSync(path.join(c.tree, 'assets', sub), { recursive: true, force: true });
+    fs.cpSync(from, path.join(c.tree, 'assets', sub), { recursive: true, preserveTimestamps: true });
   }
 };
 
-STEPS['strip-comments'] = (c) => {
-  const code = node(bin('strip-comments'), [c.stageDir, `--autoload=${path.join(c.root, 'vendor/autoload.php')}`]);
+STEPS['strip-comments'] = (c, p) => {
+  const code = node(bin('strip-comments'), [p && p.path ? path.join(c.tree, p.path) : c.tree, `--autoload=${path.join(c.root, 'vendor/autoload.php')}`]);
   if (code !== 0) {
     fail('comment strip failed.');
   }
@@ -82,12 +197,12 @@ STEPS['strip-comments'] = (c) => {
 
 STEPS['purge-roles'] = (c) => {
   for (const rel of c.zip.build_only_paths) {
-    fs.rmSync(path.join(c.stageDir, rel), { recursive: true, force: true });
+    fs.rmSync(path.join(c.tree, rel), { recursive: true, force: true });
   }
 };
 
 STEPS['stamp-version'] = (c) => {
-  const code = node(bin('bump-version'), [c.stageDir, c.baseVersion, `--profile=${c.root}`]);
+  const code = node(bin('bump-version'), [c.tree, c.baseVersion, `--profile=${c.root}`]);
   if (code !== 0) {
     fail('version stamp failed.');
   }
@@ -105,7 +220,7 @@ STEPS['normalize-permissions'] = (c) => {
       }
     }
   };
-  walk(c.stageDir);
+  walk(c.tree);
 };
 
 const sha256 = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
@@ -144,14 +259,16 @@ function pipeline(root, kind) {
   const stageRoot = fs.mkdtempSync(path.join(os.tmpdir(), `${build.stage_prefix}.`));
   const stageDir = path.join(stageRoot, build.top_dir);
   fs.mkdirSync(stageDir);
-  const c = { root, build, zip, stageRoot, stageDir, baseVersion: base, kind };
+  const c = { root, build, zip, stageRoot, stageDir, tree: stageDir, composerLog: path.join(stageRoot, 'composer.log'), baseVersion: base, kind };
   let ok = false;
   try {
-    for (const name of build.steps) {
+    for (const spec of build.steps) {
+      const params = typeof spec === 'string' ? {} : spec;
+      const name = typeof spec === 'string' ? spec : spec.step;
       if (!STEPS[name]) {
         fail(`неизвестный шаг сборки: ${name}`);
       }
-      STEPS[name](c);
+      STEPS[name](c, params);
     }
     if (!fs.existsSync(stageDir) || fs.readdirSync(stageDir).length === 0) {
       fail(`stage dir is missing or empty (${stageDir}) at step assemble — the artifact cannot be considered verified.`);
