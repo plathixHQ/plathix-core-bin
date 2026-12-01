@@ -104,12 +104,19 @@ function removeEntry(tree, rel) {
 }
 
 /** Runtime-зависимости composer в дерево: `composer install --no-dev --no-scripts --no-plugins -o`. */
-STEPS['composer-install'] = (c) => {
+STEPS['composer-install'] = (c, p = {}) => {
+  const lock = path.join(c.tree, 'composer.lock');
+  if (p.lock_from_root === true) {
+    fs.copyFileSync(path.join(c.root, 'composer.lock'), lock);
+  }
   const r = exec('composer', ['install', `--working-dir=${c.tree}`, '--no-dev', '--no-scripts', '--no-plugins', '-o']);
   fs.writeFileSync(c.composerLog, r.output);
   if (r.code !== 0) {
     process.stderr.write(`composer install (runtime vendor) failed — log below:\n${r.output}\n`);
     fail('composer install failed');
+  }
+  if (p.lock_from_root === true) {
+    fs.rmSync(lock, { force: true });
   }
 };
 
@@ -315,7 +322,7 @@ function pipeline(root, kind) {
   for (const key of ['dev_only_dirs', 'build_only_paths']) {
     zip[key] = Array.isArray(zip[key]) ? zip[key] : [];
   }
-  const base = baseVersion(path.resolve(root, build.base_version_from || '.'));
+  const base = baseVersion(path.resolve(root, process.env.PLX_BASE_VERSION_DIR || build.base_version_from || '.'));
   const now = new Date();
   const stampValue = stamp(now);
   const vars = { kind, build_version: `${base}.${stampValue}`, base_version: base, stamp: stampValue, test_suffix: kind === 'test' ? '-test' : '' };
