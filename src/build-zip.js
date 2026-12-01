@@ -8,6 +8,7 @@ const { spawnSync } = require('node:child_process');
 const { detect } = require('./lib/plugin-context');
 const { stageTrackedTree, removeTestFiles, removeSourceOnlyFiles } = require('./lib/stage-tree');
 const { run: exec } = require('./lib/run');
+const { matches } = require('./lib/fnmatch');
 
 const STEPS = {};
 
@@ -73,15 +74,34 @@ STEPS.assemble = (c, p) => {
   }
   c.tree = c.stageDir;
   for (const rel of p.remove || []) {
-    fs.rmSync(path.join(c.stageDir, rel), { recursive: true, force: true });
+    removeEntry(c.stageDir, rel);
   }
 };
 
 STEPS.remove = (c, p) => {
   for (const rel of p.paths || []) {
-    fs.rmSync(path.join(c.tree, rel), { recursive: true, force: true });
+    removeEntry(c.tree, rel);
   }
 };
+
+/** Удаляет путь; в последнем сегменте допустим шаблон оболочки (`assets/*-rtl.css`). */
+function removeEntry(tree, rel) {
+  const dir = path.dirname(rel);
+  const leaf = path.basename(rel);
+  if (!/[*?[]/.test(leaf)) {
+    fs.rmSync(path.join(tree, rel), { recursive: true, force: true });
+    return;
+  }
+  const base = path.join(tree, dir);
+  if (!fs.existsSync(base)) {
+    return;
+  }
+  for (const name of fs.readdirSync(base)) {
+    if (matches(leaf, name)) {
+      fs.rmSync(path.join(base, name), { recursive: true, force: true });
+    }
+  }
+}
 
 /** Runtime-зависимости composer в дерево: `composer install --no-dev --no-scripts --no-plugins -o`. */
 STEPS['composer-install'] = (c) => {
@@ -177,7 +197,7 @@ STEPS['strip-tests'] = (c) => removeTestFiles(c.tree);
 
 STEPS['strip-source-only'] = (c) => removeSourceOnlyFiles(c.tree);
 
-STEPS['generated-assets'] = (c) => {
+STEPS['generated-assets'] = (c, p = {}) => {
   for (const sub of ['css', 'js']) {
     const from = path.join(c.root, 'assets', sub);
     if (!fs.existsSync(from) || fs.readdirSync(from).length === 0) {
@@ -185,6 +205,9 @@ STEPS['generated-assets'] = (c) => {
     }
     fs.rmSync(path.join(c.tree, 'assets', sub), { recursive: true, force: true });
     fs.cpSync(from, path.join(c.tree, 'assets', sub), { recursive: true, preserveTimestamps: true });
+  }
+  if (p.strip_comments === true) {
+    STEPS['strip-comments'](c, { path: 'assets' });
   }
 };
 
@@ -226,17 +249,26 @@ STEPS['normalize-permissions'] = (c) => {
 const sha256 = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 
 /** Команда проверки продукта (`vendor/bin/<имя>`); подстановки `{repo}`, `{zip}`, `{stage}`, `{tree}`, `{i18n}`, `{version}`. */
-function runGate(c, name, args, vars) {
-  const command = path.join(c.root, 'vendor/bin', name);
-  if (!fs.existsSync(command)) {
-    fail(`the verification command ${name} is not installed (${command}) — the artifact cannot be considered verified.`);
+function runGate(c, name, args, vars, { failOnOutput = false } = {}) {
+  // Команды проверок ищутся в `PLX_GATES_PATH` (каталоги через `:`), затем в `vendor/bin` продукта.
+  const dirs = [...(process.env.PLX_GATES_PATH || '').split(':').filter(Boolean), path.join(c.root, 'vendor/bin')];
+  const command = dirs.map((d) => path.join(d, name)).find((f) => fs.existsSync(f));
+  if (command === undefined) {
+    fail(`the verification command ${name} is not installed (${dirs.map((d) => path.join(d, name)).join(', ')}) — the artifact cannot be considered verified.`);
   }
   const all = { repo: c.root, tree: c.tree, i18n: c.i18nDir || '', version: c.baseVersion, ...vars };
-  const r = exec(command, args.map((a) => fill(a, all)), { cwd: c.root });
-  if (r.code !== 0) {
+  const expanded = args.flatMap((a) => (a === '{lock_packages}' ? lockPackages(c.root) : [fill(a, all)]));
+  const r = exec(command, expanded, { cwd: c.root });
+  if (r.code !== 0 || (failOnOutput && r.output.trim() !== '')) {
     process.stderr.write(r.output);
-    fail(`the verification ${name} failed (rc=${r.code}).`);
+    fail(`the verification ${name} failed (${r.code !== 0 ? `rc=${r.code}` : 'it reported findings'}).`);
   }
+}
+
+/** Имена пакетов из `composer.lock` корня (для проверок runtime-vendor). */
+function lockPackages(root) {
+  const lock = readJson(path.join(root, 'composer.lock'), 'composer.lock');
+  return (lock.packages || []).map((p) => p.name);
 }
 
 /** Шлюзы проверок готового артефакта: список `verify` профиля. */
@@ -247,7 +279,7 @@ function runGates(c, zip, unpacked) {
 }
 
 /** Проверка в середине сборки: команда продукта над текущим деревом. */
-STEPS.gate = (c, p) => runGate(c, p.command, p.args || [], {});
+STEPS.gate = (c, p) => runGate(c, p.command, p.args || [], {}, { failOnOutput: p.fail_on_output === true });
 
 /** Сборка переводов во временный каталог (`build-i18n --out`); для release ещё и сверка каталога с генератором. */
 STEPS['i18n-build'] = (c) => {
