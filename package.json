@@ -15,7 +15,8 @@
     "check-library-freshness": "bin/check-library-freshness.js",
     "build-assets": "bin/build-assets.js",
     "stage-tree": "bin/stage-tree.js",
-    "strip-comments": "bin/strip-comments.js"
+    "strip-comments": "bin/strip-comments.js",
+    "build-zip": "bin/build-zip.js"
   },
   "files": ["bin", "src", "php"]
 }
