@@ -1,0 +1,22 @@
+{
+  "name": "plathix-core-bin",
+  "version": "0.1.0",
+  "description": "Plathix build and release tooling shared by the Free and PRO repositories (dev dependency, never shipped in a plugin ZIP).",
+  "private": true,
+  "license": "GPL-2.0-or-later",
+  "engines": { "node": ">=20" },
+  "bin": {
+    "bump-version": "bin/bump-version.js",
+    "build-i18n": "bin/build-i18n.js",
+    "wp-cli-local": "bin/wp-cli-local.js",
+    "ci-wp-env-start": "bin/ci-wp-env-start.js",
+    "ci-wp-core-snapshot": "bin/ci-wp-core-snapshot.js",
+    "ci-node-modules-sync": "bin/ci-node-modules-sync.js",
+    "check-library-freshness": "bin/check-library-freshness.js",
+    "build-assets": "bin/build-assets.js",
+    "stage-tree": "bin/stage-tree.js",
+    "strip-comments": "bin/strip-comments.js",
+    "build-zip": "bin/build-zip.js"
+  },
+  "files": ["bin", "src", "php"]
+}
