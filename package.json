@@ -13,6 +13,7 @@
     "ci-wp-core-snapshot": "bin/ci-wp-core-snapshot.js",
     "ci-node-modules-sync": "bin/ci-node-modules-sync.js",
     "check-library-freshness": "bin/check-library-freshness.js",
+    "check-archive-owner-index": "bin/check-archive-owner-index.js",
     "build-assets": "bin/build-assets.js",
     "stage-tree": "bin/stage-tree.js",
     "strip-comments": "bin/strip-comments.js",
