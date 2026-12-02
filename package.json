@@ -17,7 +17,8 @@
     "build-assets": "bin/build-assets.js",
     "stage-tree": "bin/stage-tree.js",
     "strip-comments": "bin/strip-comments.js",
-    "build-zip": "bin/build-zip.js"
+    "build-zip": "bin/build-zip.js",
+    "publish-snapshot": "bin/publish-snapshot.js"
   },
   "files": ["bin", "src", "php"]
 }
