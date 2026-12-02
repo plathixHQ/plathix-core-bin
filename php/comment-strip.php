@@ -44,7 +44,7 @@
  }
 
  // A regular docblock ships nothing (@param/@return/@var and @plathix-* are analyzer-only,
- // dropped from the ZIP — issue #1687). A WP-CLI command docblock (owner decision: "ships
+ // dropped from the ZIP). A WP-CLI command docblock (owner decision: "ships
  // whole") is the one exception, but it still loses its own @param/@return/@var/@plathix-*
  // lines — WP-CLI's own DocParser::get_longdesc() stops at the first line starting with
  // `@` (confirmed by reading DocParser.php, lines 70-73, of the WP-CLI source), so a
@@ -93,7 +93,7 @@
      return implode("\n", $out);
    }
    // @param/@return/@var and @plathix-* are read only by static analyzers, never at
-   // runtime or by a release-ZIP consumer — the release ZIP drops them (issue #1687).
+   // runtime or by a release-ZIP consumer — the release ZIP drops them.
    return null;
  }
 
