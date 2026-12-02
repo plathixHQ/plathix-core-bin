@@ -30,7 +30,9 @@ const git = (root, args) => {
  *   bin_roots      — данные продукта в `bin/`, которые нужны публичной сборке; bin_never — файлы `bin/`, названные манифестами,
  *                    но нужные только закрытой стороне;
  *   generated      — { "<путь в снимке>": "<источник в корне репозитория>" };
- *   purge          — что удаляется из снимка в любом случае.
+ *   purge          — что удаляется из снимка в любом случае;
+ *   sweep_keep     — { "<путь в снимке>": [ "<строка как опубликована>", … ] } — построчный опт-аут для файлов без комментариев
+ *                    (данные JSON): пары добавляются в список разрешённых строк; строки, которой в файле нет, — отказ.
  */
 function readProfile(file) {
   let p;
@@ -64,7 +66,12 @@ function readProfile(file) {
     binNever: list('bin_never'),
     generated: map('generated'),
     purge: list('purge'),
+    sweepKeep: p.sweep_keep ?? {},
   };
+  if (typeof profile.sweepKeep !== 'object' || Array.isArray(profile.sweepKeep)
+    || Object.values(profile.sweepKeep).some((v) => !Array.isArray(v) || v.some((x) => typeof x !== 'string' || x === ''))) {
+    fail('профиль публикации: sweep_keep — объект «путь → список строк»');
+  }
   if (profile.snapshotPaths.length === 0) {
     fail('профиль публикации: snapshot_paths пуст — публиковать нечего');
   }
@@ -243,7 +250,17 @@ function stage(root, stageDir, profile, allowFile, stripRules) {
     fs.rmSync(path.join(stageDir, entry), { recursive: true, force: true });
   }
 
-  const allowed = takeSweepKeepMarkers(stageDir, allowFile);
+  let allowed = takeSweepKeepMarkers(stageDir, allowFile);
+  for (const [rel, keep] of Object.entries(profile.sweepKeep)) {
+    const f = path.join(stageDir, rel);
+    const present = fs.existsSync(f) ? new Set(fs.readFileSync(f, 'utf8').split('\n')) : new Set();
+    const stale = keep.filter((line) => !present.has(line));
+    if (stale.length) {
+      fail(`sweep_keep: в ${rel} нет строк ${stale.map((x) => JSON.stringify(x)).join(', ')} — разрешение устарело, уберите его из профиля`);
+    }
+    fs.appendFileSync(allowFile, keep.map((line) => `${rel}\t${line}\n`).join(''));
+    allowed += keep.length;
+  }
   // Теги внутренних ссылок вырезаются после снятия маркеров (иначе вырезатель съел бы сам маркер) и до тестов «как есть».
   const stripped = stripRules ? stripInternalRefs(stageDir, stripRules) : 0;
 
