@@ -1,0 +1,292 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { matches } = require('./lib/fnmatch');
+
+const fail = (message) => {
+  throw new Error(`BLOCKED: ${message}`);
+};
+
+const git = (root, args) => {
+  const r = spawnSync('git', ['-C', root, ...args], { maxBuffer: 256 * 1024 * 1024 });
+  if (r.error || r.status !== 0) {
+    fail(`git ${args.join(' ')} не выполнился: ${(r.stderr || '').toString().trim()}`);
+  }
+  return r.stdout;
+};
+
+/**
+ * Профиль публикации продукта (данные, слов о конкретном продукте в коде нет):
+ *   snapshot_paths — что публикуется (файлы и каталоги верхнего уровня или вложенные, например `docs/user`);
+ *   never          — { "<запись верхнего уровня>": "<причина>" } — что не публикуется никогда;
+ *   exclude_paths  — пути внутри snapshot_paths, которые всё же остаются (например `tests/stand`);
+ *   as_is_globs    — тесты рядом с исходниками, которые публикуются как написаны (маска с `/` — по пути, иначе по имени);
+ *   tests_dir      — каталог тестов, публикуемый как написан (по умолчанию `tests`);
+ *   as_is_roots    — где искать тесты рядом с исходниками;
+ *   bin_roots      — данные продукта в `bin/`, которые нужны публичной сборке; bin_never — файлы `bin/`, названные манифестами,
+ *                    но нужные только закрытой стороне;
+ *   generated      — { "<путь в снимке>": "<источник в корне репозитория>" };
+ *   purge          — что удаляется из снимка в любом случае.
+ */
+function readProfile(file) {
+  let p;
+  try {
+    p = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return fail(`профиль публикации не прочитан: ${file}`);
+  }
+  const list = (k, def = []) => {
+    const v = p[k] ?? def;
+    if (!Array.isArray(v) || v.some((x) => typeof x !== 'string' || x === '')) {
+      fail(`профиль публикации: ${k} — список непустых строк`);
+    }
+    return v;
+  };
+  const map = (k) => {
+    const v = p[k] ?? {};
+    if (typeof v !== 'object' || Array.isArray(v) || Object.values(v).some((x) => typeof x !== 'string' || x === '')) {
+      fail(`профиль публикации: ${k} — объект строк`);
+    }
+    return v;
+  };
+  const profile = {
+    snapshotPaths: list('snapshot_paths'),
+    never: map('never'),
+    excludePaths: list('exclude_paths'),
+    asIsGlobs: list('as_is_globs'),
+    testsDir: typeof p.tests_dir === 'string' && p.tests_dir !== '' ? p.tests_dir : 'tests',
+    asIsRoots: list('as_is_roots'),
+    binRoots: list('bin_roots'),
+    binNever: list('bin_never'),
+    generated: map('generated'),
+    purge: list('purge'),
+  };
+  if (profile.snapshotPaths.length === 0) {
+    fail('профиль публикации: snapshot_paths пуст — публиковать нечего');
+  }
+  return profile;
+}
+
+const under = (file, dir) => file === dir || file.startsWith(`${dir}/`);
+
+const isAsIs = (rel, globs) => globs.some((g) => (g.includes('/') ? matches(g, rel) : matches(g, path.posix.basename(rel))));
+
+function copy(src, dest) {
+  const stat = fs.lstatSync(src);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.rmSync(dest, { force: true });
+  if (stat.isSymbolicLink()) {
+    fs.symlinkSync(fs.readlinkSync(src), dest);
+    return;
+  }
+  fs.copyFileSync(src, dest);
+  fs.chmodSync(dest, stat.mode & 0o7777);
+}
+
+function listFiles(dir, base = dir) {
+  const out = [];
+  if (!fs.existsSync(dir)) {
+    return out;
+  }
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const f = path.join(dir, e.name);
+    if (e.isDirectory()) {
+      out.push(...listFiles(f, base));
+    } else {
+      out.push(path.relative(base, f));
+    }
+  }
+  return out.sort();
+}
+
+/** Имена файлов на строках, которые не целиком комментарий (как `code_file_tokens` оригинала). */
+function codeFileTokens(file) {
+  const tokens = new Set();
+  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+    if (/^\s*(#|\/\/|\*|\/\*)/.test(line)) {
+      continue;
+    }
+    for (const m of line.matchAll(/[A-Za-z0-9_./-]+\.(sh|js|cjs|mjs|py|php|json|dat|txt)\b/g)) {
+      tokens.add(m[0]);
+    }
+  }
+  return [...tokens].sort();
+}
+
+/** Снимает маркеры `# sweep:keep` с `.sh`/`.php`/`.js` и пишет разрешённые пары «путь<TAB>строка как опубликована». */
+function takeSweepKeepMarkers(stage, allowFile) {
+  const pairs = [];
+  for (const rel of listFiles(stage)) {
+    if (!/\.(sh|php|js)$/.test(rel)) {
+      continue;
+    }
+    const file = path.join(stage, rel);
+    const text = fs.readFileSync(file, 'utf8');
+    if (!/#\s*sweep:keep/.test(text)) {
+      continue;
+    }
+    const lines = text.split(/(?<=\n)/);
+    const out = [];
+    for (const raw of lines) {
+      const body = raw.endsWith('\n') ? raw.slice(0, -1) : raw;
+      if (/^\s*#\s*sweep:keep\s*$/.test(body)) {
+        continue;
+      }
+      if (/#\s*sweep:keep\s*$/.test(body)) {
+        const kept = body.replace(/\s*#\s*sweep:keep\s*$/, '');
+        pairs.push(`${rel}\t${kept}`);
+        out.push(`${kept}\n`);
+        continue;
+      }
+      out.push(raw);
+    }
+    fs.writeFileSync(file, out.join(''));
+  }
+  fs.writeFileSync(allowFile, pairs.length ? `${pairs.join('\n')}\n` : '');
+  return pairs.length;
+}
+
+function stage(root, stageDir, profile, allowFile) {
+  if (git(root, ['status', '--porcelain', '-uno']).length !== 0) {
+    fail('рабочее дерево не совпадает с HEAD — снимок делается только с чистого коммита');
+  }
+  const commit = git(root, ['rev-parse', 'HEAD']).toString().trim();
+  const tracked = git(root, ['ls-files', '-z']).toString('utf8').split('\0').filter(Boolean);
+  if (tracked.length === 0) {
+    fail('в репозитории нет файлов под git');
+  }
+
+  const heads = new Set(tracked.map((f) => f.split('/', 1)[0]));
+  const declared = new Set(profile.snapshotPaths.map((p) => p.split('/', 1)[0]));
+  const unclassified = [...heads].filter((h) => !declared.has(h) && !Object.hasOwn(profile.never, h)).sort();
+  if (unclassified.length) {
+    fail(`записи верхнего уровня ни в snapshot_paths, ни в never: ${unclassified.join(' ')} — решите для каждой: публикуется или остаётся с причиной`);
+  }
+
+  fs.rmSync(stageDir, { recursive: true, force: true });
+  fs.mkdirSync(stageDir, { recursive: true });
+  const asIs = (f) => isAsIs(f, profile.asIsGlobs);
+  for (const p of profile.snapshotPaths) {
+    const files = tracked.filter((f) => under(f, p));
+    if (files.length === 0) {
+      fail(`объявлено в snapshot_paths, но нет в репозитории: ${p}`);
+    }
+    if (p === profile.testsDir) {
+      continue;
+    }
+    for (const f of files) {
+      if (!asIs(f)) {
+        copy(path.join(root, f), path.join(stageDir, f));
+      }
+    }
+  }
+
+  const trackedSet = new Set(tracked);
+  const binSource = (rel) => {
+    const f = path.join(root, 'bin', rel);
+    return (trackedSet.has(`bin/${rel}`) || fs.existsSync(f)) && fs.statSync(f, { throwIfNoEntry: false })?.isFile() ? f : null;
+  };
+  const roots = [...profile.binRoots];
+  for (const manifest of ['package.json', 'Makefile']) {
+    const m = path.join(stageDir, manifest);
+    if (!fs.existsSync(m)) {
+      continue;
+    }
+    const named = [...new Set([...fs.readFileSync(m, 'utf8').matchAll(/bin\/[A-Za-z0-9_./-]+/g)].map((x) => x[0].slice(4)))].sort();
+    for (const rel of named) {
+      if (!profile.binNever.includes(rel) && binSource(rel)) {
+        roots.push(rel);
+      }
+    }
+  }
+  for (const rel of roots) {
+    const src = binSource(rel);
+    if (!src) {
+      fail(`нужного публичной сборке файла нет: bin/${rel}`);
+    }
+    copy(src, path.join(stageDir, 'bin', rel));
+  }
+  // Замыкание: имена существующих файлов bin/ на некомментарных строках публикуемых скриптов, пока не перестанут появляться новые.
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const rel of listFiles(path.join(stageDir, 'bin')).filter((f) => /\.(sh|js|py|php)$/.test(f))) {
+      const dir = path.posix.dirname(rel);
+      for (let tok of codeFileTokens(path.join(stageDir, 'bin', rel))) {
+        tok = tok.replace(/^bin\//, '');
+        for (let cand of [tok, `lib/${path.posix.basename(tok)}`, `${dir}/${tok}`]) {
+          cand = path.posix.normalize(cand).replace(/^\.\//, '');
+          if (fs.existsSync(path.join(stageDir, 'bin', cand))) {
+            break;
+          }
+          if (!cand.startsWith('..') && binSource(cand)) {
+            copy(binSource(cand), path.join(stageDir, 'bin', cand));
+            changed = true;
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  for (const [dest, src] of Object.entries(profile.generated)) {
+    const f = path.join(root, src);
+    if (!fs.existsSync(f)) {
+      fail(`источника генерируемого файла нет: ${src}`);
+    }
+    fs.copyFileSync(f, path.join(stageDir, dest));
+  }
+  for (const entry of profile.purge) {
+    fs.rmSync(path.join(stageDir, entry), { recursive: true, force: true });
+  }
+
+  const allowed = takeSweepKeepMarkers(stageDir, allowFile);
+
+  // Тесты публикуются как написаны — после всех правок дерева.
+  for (const f of tracked) {
+    const inTests = under(f, profile.testsDir) && !profile.excludePaths.some((x) => under(f, x));
+    const besideSources = profile.asIsRoots.some((r) => under(f, r)) && asIs(f);
+    if (inTests || besideSources) {
+      copy(path.join(root, f), path.join(stageDir, f));
+    }
+  }
+  return { commit, files: listFiles(stageDir).length, allowed };
+}
+
+/**
+ * `publish-snapshot stage <репозиторий> <каталог снимка> [--profile=<файл>] [--allowlist=<файл>]`: собирает очищенный снимок
+ * репозитория для публичного зеркала по профилю публикации (по умолчанию `<репозиторий>/bin/publish-profile.json`); пары
+ * «путь<TAB>строка» снятых маркеров `sweep:keep` пишутся в `--allowlist` (по умолчанию рядом со снимком). Отчёт в stdout:
+ * `STAGE=`, `ALLOWLIST=`, `COMMIT=`, `FILES=`. Выход: 0 — снимок собран; 1 — отказ (BLOCKED и причина); 2 — неверные аргументы.
+ */
+function run(argv, out, err) {
+  const opts = {};
+  const plain = [];
+  for (const a of argv) {
+    const m = /^--(profile|allowlist)=(.+)$/.exec(a);
+    if (m) {
+      opts[m[1]] = m[2];
+    } else {
+      plain.push(a);
+    }
+  }
+  if (plain[0] !== 'stage' || plain.length !== 3) {
+    err.write('Usage: publish-snapshot stage <репозиторий> <каталог снимка> [--profile=<файл>] [--allowlist=<файл>]\n');
+    return 2;
+  }
+  const root = path.resolve(plain[1]);
+  const stageDir = path.resolve(plain[2]);
+  const allowFile = path.resolve(opts.allowlist || `${stageDir}.sweep-keep-allowlist`);
+  try {
+    const profile = readProfile(path.resolve(opts.profile || path.join(root, 'bin/publish-profile.json')));
+    const r = stage(root, stageDir, profile, allowFile);
+    out.write(`STAGE=${stageDir}\nALLOWLIST=${allowFile}\nCOMMIT=${r.commit}\nFILES=${r.files}\n`);
+    return 0;
+  } catch (e) {
+    err.write(`${e.message}\n`);
+    return 1;
+  }
+}
+
+module.exports = { run, readProfile, takeSweepKeepMarkers };
