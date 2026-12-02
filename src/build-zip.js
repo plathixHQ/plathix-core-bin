@@ -10,6 +10,7 @@ const { stageTrackedTree, removeTestFiles, removeSourceOnlyFiles } = require('./
 const { run: exec } = require('./lib/run');
 const { matches } = require('./lib/fnmatch');
 const { which } = require('./lib/run');
+const { findGate } = require('./lib/gates');
 
 const STEPS = {};
 
@@ -259,11 +260,9 @@ const sha256 = (file) => crypto.createHash('sha256').update(fs.readFileSync(file
 
 /** Команда проверки продукта (`vendor/bin/<имя>`); подстановки `{repo}`, `{zip}`, `{stage}`, `{tree}`, `{i18n}`, `{version}`. */
 function runGate(c, name, args, vars, { failOnOutput = false } = {}) {
-  // Команды проверок ищутся в `PLX_GATES_PATH` (каталоги через `:`), затем в `vendor/bin` продукта.
-  const dirs = [...(process.env.PLX_GATES_PATH || '').split(':').filter(Boolean), path.join(c.root, 'vendor/bin')];
-  const command = dirs.map((d) => path.join(d, name)).find((f) => fs.existsSync(f));
+  const { command, candidates } = findGate(c.root, name);
   if (command === undefined) {
-    fail(`the verification command ${name} is not installed (${dirs.map((d) => path.join(d, name)).join(', ')}) — the artifact cannot be considered verified.`);
+    fail(`the verification command ${name} is not installed (${candidates.join(', ')}) — the artifact cannot be considered verified.`);
   }
   const all = { repo: c.root, tree: c.tree, i18n: c.i18nDir || '', version: c.baseVersion, ...vars };
   const expanded = args.flatMap((a) => (a === '{lock_packages}' ? lockPackages(c.root) : [fill(a, all)]));
