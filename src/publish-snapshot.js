@@ -5,6 +5,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { matches } = require('./lib/fnmatch');
 const { stripInternalRefs } = require('./lib/internal-refs');
+const { findGate } = require('./lib/gates');
 
 const fail = (message) => {
   throw new Error(`BLOCKED: ${message}`);
@@ -258,6 +259,36 @@ function stage(root, stageDir, profile, allowFile, stripRules) {
 }
 
 /**
+ * Проверки готового снимка — команды `core-tests` (состав по профилю, классы шаблонов с построчным опт-аутом). Выполняются все;
+ * вывод проверок идёт в stderr как есть. Возвращает число красных и число невыполненных.
+ */
+function check(root, stageDir, profileFile, sweepRules, allowFile, err) {
+  const gates = [
+    ['verify-snapshot-composition', [stageDir, profileFile]],
+    ['check-tree-sweep', [stageDir, sweepRules, `--allowlist=${allowFile}`]],
+  ];
+  let red = 0;
+  let broken = 0;
+  for (const [name, args] of gates) {
+    const { command, candidates } = findGate(root, name);
+    if (command === undefined) {
+      err.write(`BLOCKED: проверка ${name} не установлена (${candidates.join(', ')}) — снимок нельзя считать проверенным.\n`);
+      broken += 1;
+      continue;
+    }
+    const r = spawnSync(command, args, { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+    err.write(`${r.stdout || ''}${r.stderr || ''}`);
+    if (r.status === 1) {
+      red += 1;
+    } else if (r.status !== 0) {
+      err.write(`BLOCKED: проверка ${name} не выполнилась (код ${r.status ?? r.signal}).\n`);
+      broken += 1;
+    }
+  }
+  return { red, broken };
+}
+
+/**
  * `publish-snapshot stage <репозиторий> <каталог снимка> [--profile=<файл>] [--allowlist=<файл>]`: собирает очищенный снимок
  * репозитория для публичного зеркала по профилю публикации (по умолчанию `<репозиторий>/bin/publish-profile.json`); пары
  * «путь<TAB>строка» снятых маркеров `sweep:keep` пишутся в `--allowlist` (по умолчанию рядом со снимком). Отчёт в stdout:
@@ -268,22 +299,34 @@ function run(argv, out, err) {
   const opts = {};
   const plain = [];
   for (const a of argv) {
-    const m = /^--(profile|allowlist|strip-rules)=(.+)$/.exec(a);
+    const m = /^--(profile|allowlist|strip-rules|sweep-rules)=(.+)$/.exec(a);
     if (m) {
       opts[m[1]] = m[2];
     } else {
       plain.push(a);
     }
   }
-  if (plain[0] !== 'stage' || plain.length !== 3) {
-    err.write('Usage: publish-snapshot stage <репозиторий> <каталог снимка> [--profile=<файл>] [--allowlist=<файл>] [--strip-rules=<файл>]\n');
+  const usage = 'Usage: publish-snapshot stage <репозиторий> <каталог снимка> [--profile=<файл>] [--allowlist=<файл>] [--strip-rules=<файл>]\n'
+    + '       publish-snapshot check <репозиторий> <каталог снимка> --sweep-rules=<файл> [--profile=<файл>] [--allowlist=<файл>]\n';
+  if (!['stage', 'check'].includes(plain[0]) || plain.length !== 3 || (plain[0] === 'check' && !opts['sweep-rules'])) {
+    err.write(usage);
     return 2;
   }
   const root = path.resolve(plain[1]);
   const stageDir = path.resolve(plain[2]);
   const allowFile = path.resolve(opts.allowlist || `${stageDir}.sweep-keep-allowlist`);
+  const profileFile = path.resolve(opts.profile || path.join(root, 'bin/publish-profile.json'));
+  if (plain[0] === 'check') {
+    const { red, broken } = check(root, stageDir, profileFile, path.resolve(opts['sweep-rules']), allowFile, err);
+    if (red || broken) {
+      err.write(`BLOCKED: снимок не прошёл проверки (красных: ${red}, не выполнено: ${broken}) — публикация остановлена.\n`);
+      return 1;
+    }
+    out.write(`CHECKED=${stageDir}\n`);
+    return 0;
+  }
   try {
-    const profile = readProfile(path.resolve(opts.profile || path.join(root, 'bin/publish-profile.json')));
+    const profile = readProfile(profileFile);
     let strip = null;
     if (opts['strip-rules']) {
       try {
