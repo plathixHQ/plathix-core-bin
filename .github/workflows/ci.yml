@@ -1,0 +1,52 @@
+# Проверки core-bin на каждом PR и на main. Тесты core-bin живут в core-tests (PHP) и запускают core-bin как внешнюю
+# программу: публичный main core-tests берётся рядом, его набор гоняется против core-bin из этого PR (`../core-bin`).
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: tests (php ${{ matrix.php }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.1', '8.4']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: core-bin
+      - name: core-tests (the tests of this package)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: plathixHQ/plathix-core-tests
+          path: core-tests
+      - uses: shivammathur/setup-php@bf6b4fbd49ca58e4608c9c89fba0b8d90bd2a39f # 2.35.5
+        with:
+          php-version: ${{ matrix.php }}
+          tools: composer
+          coverage: none
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - name: syntax of every module
+        run: for f in bin/*.js src/*.js src/lib/*.js; do node --check "$f"; done
+        working-directory: core-bin
+      - name: ripgrep (the tree sweep searches with rg)
+        run: sudo apt-get install -y --no-install-recommends ripgrep
+      - run: composer install --no-interaction --no-progress
+        working-directory: core-tests
+      - run: vendor/bin/phpunit --testsuite core-tests
+        working-directory: core-tests
