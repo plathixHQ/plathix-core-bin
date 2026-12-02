@@ -6,6 +6,7 @@ const { spawnSync } = require('node:child_process');
 const { matches } = require('./lib/fnmatch');
 const { stripInternalRefs } = require('./lib/internal-refs');
 const { findGate } = require('./lib/gates');
+const mirrorPublish = require('./lib/mirror-publish');
 
 const fail = (message) => {
   throw new Error(`BLOCKED: ${message}`);
@@ -31,6 +32,7 @@ const git = (root, args) => {
  *                    но нужные только закрытой стороне;
  *   generated      — { "<путь в снимке>": "<источник в корне репозитория>" };
  *   purge          — что удаляется из снимка в любом случае;
+ *   public_url     — адрес публичного репозитория; committer — { name, email } публикующего коммита (нужны для publish);
  *   sweep_keep     — { "<путь в снимке>": [ "<строка как опубликована>", … ] } — построчный опт-аут для файлов без комментариев
  *                    (данные JSON): пары добавляются в список разрешённых строк; строки, которой в файле нет, — отказ.
  */
@@ -67,6 +69,8 @@ function readProfile(file) {
     generated: map('generated'),
     purge: list('purge'),
     sweepKeep: p.sweep_keep ?? {},
+    publicUrl: typeof p.public_url === 'string' ? p.public_url : '',
+    committer: p.committer && typeof p.committer.name === 'string' && typeof p.committer.email === 'string' ? p.committer : null,
   };
   if (typeof profile.sweepKeep !== 'object' || Array.isArray(profile.sweepKeep)
     || Object.values(profile.sweepKeep).some((v) => !Array.isArray(v) || v.some((x) => typeof x !== 'string' || x === ''))) {
@@ -272,6 +276,7 @@ function stage(root, stageDir, profile, allowFile, stripRules) {
       copy(path.join(root, f), path.join(stageDir, f));
     }
   }
+  fs.writeFileSync(`${stageDir}.commit`, `${commit}\n`);
   return { commit, files: listFiles(stageDir).length, allowed, stripped };
 }
 
@@ -316,16 +321,21 @@ function run(argv, out, err) {
   const opts = {};
   const plain = [];
   for (const a of argv) {
-    const m = /^--(profile|allowlist|strip-rules|sweep-rules)=(.+)$/.exec(a);
-    if (m) {
+    const m = /^--(profile|allowlist|strip-rules|sweep-rules|message|message-rules|clone|release-zip)=(.+)$/.exec(a);
+    if (a === '--dry-run') {
+      opts['dry-run'] = true;
+    } else if (m) {
       opts[m[1]] = m[2];
     } else {
       plain.push(a);
     }
   }
   const usage = 'Usage: publish-snapshot stage <репозиторий> <каталог снимка> [--profile=<файл>] [--allowlist=<файл>] [--strip-rules=<файл>]\n'
-    + '       publish-snapshot check <репозиторий> <каталог снимка> --sweep-rules=<файл> [--profile=<файл>] [--allowlist=<файл>]\n';
-  if (!['stage', 'check'].includes(plain[0]) || plain.length !== 3 || (plain[0] === 'check' && !opts['sweep-rules'])) {
+    + '       publish-snapshot check <репозиторий> <каталог снимка> --sweep-rules=<файл> [--profile=<файл>] [--allowlist=<файл>]\n'
+    + '       publish-snapshot publish <репозиторий> <каталог снимка> --message=<файл> --message-rules=<файл> [--release-zip=<zip>] [--clone=<каталог>] [--dry-run] [--profile=<файл>]\n'
+    + '       publish-snapshot check-release <репозиторий> <zip> [--clone=<каталог>] [--profile=<файл>]\n';
+  const needs = { check: ['sweep-rules'], publish: ['message', 'message-rules'] };
+  if (!['stage', 'check', 'publish', 'check-release'].includes(plain[0]) || plain.length !== 3 || (needs[plain[0]] || []).some((k) => !opts[k])) {
     err.write(usage);
     return 2;
   }
@@ -341,6 +351,32 @@ function run(argv, out, err) {
     }
     out.write(`CHECKED=${stageDir}\n`);
     return 0;
+  }
+  if (plain[0] === 'publish' || plain[0] === 'check-release') {
+    try {
+      const profile = readProfile(profileFile);
+      if (!profile.publicUrl || !profile.committer) {
+        fail('профиль публикации: для публикации нужны public_url и committer { name, email }');
+      }
+      let build;
+      try {
+        build = JSON.parse(fs.readFileSync(path.join(root, 'bin/build-profile.json'), 'utf8'));
+      } catch {
+        fail('bin/build-profile.json не прочитан — верхний каталог ZIP неизвестен');
+      }
+      const clone = path.resolve(opts.clone || path.join(require('node:os').homedir(), '.cache/publish-snapshot', path.basename(profile.publicUrl).replace(/\.git$/, '')));
+      const o = {
+        repo: root, stage: stageDir, clone, publicUrl: profile.publicUrl, committer: profile.committer, topDir: build.top_dir,
+        message: opts.message && path.resolve(opts.message), messageRules: opts['message-rules'] && path.resolve(opts['message-rules']),
+        releaseZip: plain[0] === 'check-release' ? stageDir : opts['release-zip'] && path.resolve(opts['release-zip']), dryRun: opts['dry-run'] === true,
+      };
+      const lines = plain[0] === 'publish' ? mirrorPublish.publish(o, (l) => err.write(`${l}\n`)) : mirrorPublish.checkRelease(o);
+      out.write(`${lines.join('\n')}\n`);
+      return 0;
+    } catch (e) {
+      err.write(`${e.message}\n`);
+      return 1;
+    }
   }
   try {
     const profile = readProfile(profileFile);
