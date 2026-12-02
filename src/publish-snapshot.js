@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { matches } = require('./lib/fnmatch');
+const { stripInternalRefs } = require('./lib/internal-refs');
 
 const fail = (message) => {
   throw new Error(`BLOCKED: ${message}`);
@@ -148,7 +149,7 @@ function takeSweepKeepMarkers(stage, allowFile) {
   return pairs.length;
 }
 
-function stage(root, stageDir, profile, allowFile) {
+function stage(root, stageDir, profile, allowFile, stripRules) {
   if (git(root, ['status', '--porcelain', '-uno']).length !== 0) {
     fail('рабочее дерево не совпадает с HEAD — снимок делается только с чистого коммита');
   }
@@ -242,6 +243,8 @@ function stage(root, stageDir, profile, allowFile) {
   }
 
   const allowed = takeSweepKeepMarkers(stageDir, allowFile);
+  // Теги внутренних ссылок вырезаются после снятия маркеров (иначе вырезатель съел бы сам маркер) и до тестов «как есть».
+  const stripped = stripRules ? stripInternalRefs(stageDir, stripRules) : 0;
 
   // Тесты публикуются как написаны — после всех правок дерева.
   for (const f of tracked) {
@@ -251,20 +254,21 @@ function stage(root, stageDir, profile, allowFile) {
       copy(path.join(root, f), path.join(stageDir, f));
     }
   }
-  return { commit, files: listFiles(stageDir).length, allowed };
+  return { commit, files: listFiles(stageDir).length, allowed, stripped };
 }
 
 /**
  * `publish-snapshot stage <репозиторий> <каталог снимка> [--profile=<файл>] [--allowlist=<файл>]`: собирает очищенный снимок
  * репозитория для публичного зеркала по профилю публикации (по умолчанию `<репозиторий>/bin/publish-profile.json`); пары
  * «путь<TAB>строка» снятых маркеров `sweep:keep` пишутся в `--allowlist` (по умолчанию рядом со снимком). Отчёт в stdout:
- * `STAGE=`, `ALLOWLIST=`, `COMMIT=`, `FILES=`. Выход: 0 — снимок собран; 1 — отказ (BLOCKED и причина); 2 — неверные аргументы.
+ * `STAGE=`, `ALLOWLIST=`, `COMMIT=`, `FILES=`, `STRIPPED=`. `--strip-rules` — правила вырезания тегов внутренних ссылок
+ * (`lib/internal-refs.js`); без них теги не трогаются. Выход: 0 — снимок собран; 1 — отказ (BLOCKED и причина); 2 — неверные аргументы.
  */
 function run(argv, out, err) {
   const opts = {};
   const plain = [];
   for (const a of argv) {
-    const m = /^--(profile|allowlist)=(.+)$/.exec(a);
+    const m = /^--(profile|allowlist|strip-rules)=(.+)$/.exec(a);
     if (m) {
       opts[m[1]] = m[2];
     } else {
@@ -272,7 +276,7 @@ function run(argv, out, err) {
     }
   }
   if (plain[0] !== 'stage' || plain.length !== 3) {
-    err.write('Usage: publish-snapshot stage <репозиторий> <каталог снимка> [--profile=<файл>] [--allowlist=<файл>]\n');
+    err.write('Usage: publish-snapshot stage <репозиторий> <каталог снимка> [--profile=<файл>] [--allowlist=<файл>] [--strip-rules=<файл>]\n');
     return 2;
   }
   const root = path.resolve(plain[1]);
@@ -280,8 +284,16 @@ function run(argv, out, err) {
   const allowFile = path.resolve(opts.allowlist || `${stageDir}.sweep-keep-allowlist`);
   try {
     const profile = readProfile(path.resolve(opts.profile || path.join(root, 'bin/publish-profile.json')));
-    const r = stage(root, stageDir, profile, allowFile);
-    out.write(`STAGE=${stageDir}\nALLOWLIST=${allowFile}\nCOMMIT=${r.commit}\nFILES=${r.files}\n`);
+    let strip = null;
+    if (opts['strip-rules']) {
+      try {
+        strip = JSON.parse(fs.readFileSync(path.resolve(opts['strip-rules']), 'utf8'));
+      } catch {
+        throw new Error(`BLOCKED: правила вырезания тегов не прочитаны: ${opts['strip-rules']}`);
+      }
+    }
+    const r = stage(root, stageDir, profile, allowFile, strip);
+    out.write(`STAGE=${stageDir}\nALLOWLIST=${allowFile}\nCOMMIT=${r.commit}\nFILES=${r.files}\nSTRIPPED=${r.stripped}\n`);
     return 0;
   } catch (e) {
     err.write(`${e.message}\n`);
