@@ -53,7 +53,10 @@ function originSlug(repo) {
 }
 
 /**
- * Успешный прогон workflow `CI` на push для коммита (GitHub API через `gh`). PASS — есть завершённый успешный; иначе причина.
+ * Статус коммита по контексту `main-guard` (GitHub combined status API через `gh`) — тот же сторож, что защищает
+ * запись в `main` (`.github/workflows/main-guard.yml`, `bin/main-guard.py`), не конкретный workflow run: имя и
+ * устройство CI-workflow меняются (issue sybered/plathix#1716 заменил `push`+`CI` на влитие PR), а контекст статуса,
+ * которым сторож отмечает tip `main`, — контракт, не деталь реализации. PASS — `state: success`; иначе причина.
  * `PLX_PUBLISH_SKIP_CI_GATE=1` — явный обход, пишется в журнал.
  */
 function ciVerdict(repo, commit) {
@@ -61,38 +64,27 @@ function ciVerdict(repo, commit) {
   if (!slug) {
     return { ok: false, reason: 'адрес origin — не репозиторий GitHub, статус CI не узнать' };
   }
-  const r = sh('gh', ['api', `repos/${slug}/actions/runs?head_sha=${commit}&per_page=100`]);
+  const r = sh('gh', ['api', `repos/${slug}/commits/${commit}/status`]);
   let data;
   try {
     data = r.code === 0 ? JSON.parse(r.stdout) : null;
   } catch {
     data = null;
   }
-  if (!data || !Array.isArray(data.workflow_runs)) {
+  if (!data || !Array.isArray(data.statuses)) {
     return { ok: false, reason: `статус CI не получен (gh rc=${r.code})` };
   }
-  let pending = null;
-  let red = null;
-  for (const run of data.workflow_runs) {
-    if (run.name !== 'CI' || run.event !== 'push') {
-      continue;
-    }
-    if (run.status === 'completed' && run.conclusion === 'success') {
-      return { ok: true, reason: `успешный прогон CI ${run.html_url || ''}`.trim() };
-    }
-    if (run.status !== 'completed') {
-      pending = pending || run;
-    } else {
-      red = red || run;
-    }
+  const guard = data.statuses.find((s) => s.context === 'main-guard');
+  if (!guard) {
+    return { ok: false, reason: 'статуса main-guard для этого коммита нет' };
   }
-  if (pending) {
-    return { ok: false, reason: `прогон CI ещё не завершён ${pending.html_url || ''}`.trim() };
+  if (guard.state === 'success') {
+    return { ok: true, reason: `main-guard success ${guard.target_url || ''}`.trim() };
   }
-  if (red) {
-    return { ok: false, reason: `успешного прогона CI нет, последний: ${red.conclusion || 'unknown'} ${red.html_url || ''}`.trim() };
+  if (guard.state === 'pending') {
+    return { ok: false, reason: `main-guard ещё не завершён ${guard.target_url || ''}`.trim() };
   }
-  return { ok: false, reason: 'прогона CI для этого коммита нет' };
+  return { ok: false, reason: `main-guard не success: ${guard.state} ${guard.target_url || ''}`.trim() };
 }
 
 /**
