@@ -342,8 +342,17 @@ function humanSize(file) {
   return r.code === 0 ? r.output.split(/\s/)[0] : '?';
 }
 
+/**
+ * Профиль сборки по виду: `test` и `release` читают `bin/build-profile.json`; `analysis` — собственный
+ * `bin/analysis-profile.json` продукта (то же дерево, что у релиза, но без изоляции vendor и src: исходники такие, какими их
+ * видят тесты и статический анализ другого репозитория).
+ */
+function profileFile(kind) {
+  return kind === 'analysis' ? 'bin/analysis-profile.json' : 'bin/build-profile.json';
+}
+
 function pipeline(root, kind) {
-  const build = readJson(path.join(root, 'bin/build-profile.json'), 'профиль сборки');
+  const build = readJson(path.join(root, profileFile(kind)), 'профиль сборки');
   const zip = readJson(path.join(root, 'bin/zip-profile.json'), 'профиль состава');
   for (const key of ['dev_only_dirs', 'build_only_paths']) {
     zip[key] = Array.isArray(zip[key]) ? zip[key] : [];
@@ -351,7 +360,7 @@ function pipeline(root, kind) {
   const base = baseVersion(path.resolve(root, process.env.PLX_BASE_VERSION_DIR || build.base_version_from || '.'), root);
   const now = new Date();
   const stampValue = stamp(now);
-  const vars = { kind, build_version: `${base}.${stampValue}`, base_version: base, stamp: stampValue, test_suffix: kind === 'test' ? '-test' : '' };
+  const vars = { kind, build_version: `${base}.${stampValue}`, base_version: base, stamp: stampValue, test_suffix: kind === 'test' ? '-test' : (kind === 'analysis' ? '-analysis' : '') };
   const out = path.join(root, 'builds', fill(build.name, vars));
   const latest = path.join(root, fill(build.latest, vars));
 
@@ -426,15 +435,15 @@ function publish(src, dest, expected) {
 }
 
 /**
- * `build-zip <корень репозитория> [test|release]`: собирает ZIP по профилям продукта `bin/build-profile.json` (шаги,
+ * `build-zip <корень репозитория> [test|release|analysis]`: собирает ZIP по профилям продукта `bin/build-profile.json` (шаги,
  * имя, псевдоним `latest`, исключения, команды проверок) и `bin/zip-profile.json` (роли). Проверки Z1 — команды
  * `vendor/bin/*` продукта, их список в профиле. Выход: 0 — собрано и доставлено в `builds/`; 1 — сбой сборки или проверки
  * (путь stage печатается как `STAGE=`); 2 — аргументы.
  */
 function run(argv, out, err) {
   const [rootArg, kindArg = 'test'] = argv;
-  if (!rootArg || !['test', 'release'].includes(kindArg) || argv.length > 2) {
-    err.write('Usage: build-zip <корень репозитория> [test|release]\n');
+  if (!rootArg || !['test', 'release', 'analysis'].includes(kindArg) || argv.length > 2) {
+    err.write('Usage: build-zip <корень репозитория> [test|release|analysis]\n');
     return 2;
   }
   const root = path.resolve(rootArg);
@@ -452,8 +461,8 @@ function run(argv, out, err) {
   }
 }
 
-const lockSettings = (root) => {
-  const build = readJson(path.join(root, 'bin/build-profile.json'), 'профиль сборки');
+const lockSettings = (root, kind = 'test') => {
+  const build = readJson(path.join(root, profileFile(kind)), 'профиль сборки');
   return { file: path.resolve(root, build.lock_file || '.build.lock'), timeout: Number(build.lock_timeout_sec || 900) };
 };
 
