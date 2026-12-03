@@ -357,6 +357,10 @@ function pipeline(root, kind) {
   for (const key of ['dev_only_dirs', 'build_only_paths']) {
     zip[key] = Array.isArray(zip[key]) ? zip[key] : [];
   }
+  if (kind === 'analysis') {
+    // Дерево для анализа и тестов другого репозитория: каталоги разработки (правила PHPStan, контракты) остаются.
+    zip.dev_only_dirs = [];
+  }
   const base = baseVersion(path.resolve(root, process.env.PLX_BASE_VERSION_DIR || build.base_version_from || '.'), root);
   const now = new Date();
   const stampValue = stamp(now);
