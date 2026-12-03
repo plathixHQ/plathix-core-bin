@@ -451,7 +451,7 @@ function run(argv, out, err) {
     if (process.env.PLX_BUILD_LOCK_HELD !== '1') {
       return underLock(root, argv, err);
     }
-    fs.writeFileSync(lockFileOf(root), `${process.pid} ${new Date().toISOString()}\n`);
+    fs.writeFileSync(lockFileOf(root, kindArg), `${process.pid} ${new Date().toISOString()}\n`);
     const r = pipeline(root, kindArg);
     out.write(`OUT=${r.out}\nLATEST=${r.latest}\nPLUGIN_VERSION=${r.base}\nSTAMP=${r.stamp}\nBUILD_VERSION=${r.buildVersion}\nSHA256=${r.sha}\nSIZE=${r.size}\n`);
     return 0;
@@ -466,8 +466,8 @@ const lockSettings = (root, kind = 'test') => {
   return { file: path.resolve(root, build.lock_file || '.build.lock'), timeout: Number(build.lock_timeout_sec || 900) };
 };
 
-function lockFileOf(root) {
-  return lockSettings(root).file;
+function lockFileOf(root, kind = 'test') {
+  return lockSettings(root, kind).file;
 }
 
 /**
@@ -480,7 +480,7 @@ function underLock(root, argv, err) {
     err.write('[build] flock not found — the build lock cannot be taken, build cancelled (fail-closed). Install util-linux (flock).\n');
     return 1;
   }
-  const { file, timeout } = lockSettings(root);
+  const { file, timeout } = lockSettings(root, argv[1] || 'test');
   const self = path.join(__dirname, '..', 'bin', 'build-zip.js');
   const env = { ...process.env, PLX_BUILD_LOCK_HELD: '1' };
   fs.mkdirSync(path.dirname(file), { recursive: true });
