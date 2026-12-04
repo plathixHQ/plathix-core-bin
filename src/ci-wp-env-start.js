@@ -3,10 +3,10 @@
 const { spawn } = require('node:child_process');
 const { which } = require('./lib/run');
 
-/** Признаки инфраструктурного сбоя сборки образов wp-env: их повторяем, остальные сбои — нет. */
+/** Indicators of an infrastructure failure while building wp-env images: retry these, but not other failures. */
 const INFRA = /lease does not exist|apk (add|update)[^|]*exit code [0-9]+|returned a non-zero code: [0-9]+.*apk|TLS handshake timeout|i\/o timeout|connection reset by peer|failed to (do request|fetch).*(timeout|EOF)/i;
 
-/** Запуск `pnpm exec wp-env … start` с выводом в реальном времени; возвращает { code, output }. */
+/** Runs `pnpm exec wp-env … start` with real-time output; returns { code, output }. */
 function startOnce(args, out, err) {
   return new Promise((resolve) => {
     const child = spawn('pnpm', args, { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -25,9 +25,10 @@ function startOnce(args, out, err) {
 const sleep = (seconds) => new Promise((r) => setTimeout(r, seconds * 1000));
 
 /**
- * `ci-wp-env-start [--config <файл>]`: единственный владелец запуска wp-env в CI. На инфраструктурном сбое сборки
- * образов (признаки — `INFRA`) повторяет запуск: `CI_WP_ENV_ATTEMPTS` попыток (3), пауза `CI_WP_ENV_PAUSE` секунд (20).
- * Выход: 0 — запущено; код wp-env — сбой без повтора или попытки исчерпаны; 2 — нет pnpm или плохие аргументы.
+ * `ci-wp-env-start [--config <file>]`: the sole owner of starting wp-env in CI. On an infrastructure failure while
+ * building images (indicated by `INFRA`), retries the start: `CI_WP_ENV_ATTEMPTS` attempts (3), with a
+ * `CI_WP_ENV_PAUSE`-second pause (20).
+ * Exit: 0 — started; wp-env's code — failure without a retry or attempts exhausted; 2 — pnpm missing or invalid arguments.
  */
 async function run(argv, out, err) {
   const args = [...argv];
@@ -41,7 +42,7 @@ async function run(argv, out, err) {
     return 2;
   }
   if (which('pnpm') === null) {
-    err.write('ci-wp-env-start: нет pnpm (NO_DEP)\n');
+    err.write('ci-wp-env-start: pnpm not found (NO_DEP)\n');
     return 2;
   }
   const attempts = Number(process.env.CI_WP_ENV_ATTEMPTS || 3);
@@ -55,15 +56,15 @@ async function run(argv, out, err) {
     }
     const match = INFRA.exec(last.output);
     if (match === null) {
-      err.write(`ci-wp-env-start: wp-env start rc=${last.code} — не инфраструктурный сбой, без повтора\n`);
+      err.write(`ci-wp-env-start: wp-env start rc=${last.code} — not an infrastructure failure; no retry\n`);
       return last.code;
     }
-    err.write(`ci-wp-env-start: инфраструктурный сбой (попытка ${i} из ${attempts}): ${match[0]}\n`);
+    err.write(`ci-wp-env-start: infrastructure failure (attempt ${i} of ${attempts}): ${match[0]}\n`);
     if (i < attempts) {
       await sleep(pause);
     }
   }
-  err.write(`ci-wp-env-start: инфраструктурный сбой не прошёл за ${attempts} попыт(ок)\n`);
+  err.write(`ci-wp-env-start: infrastructure failure did not clear after ${attempts} attempt(s)\n`);
   return last.code;
 }
 

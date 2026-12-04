@@ -15,45 +15,45 @@ const fail = (message) => {
 const git = (root, args) => {
   const r = spawnSync('git', ['-C', root, ...args], { maxBuffer: 256 * 1024 * 1024 });
   if (r.error || r.status !== 0) {
-    fail(`git ${args.join(' ')} не выполнился: ${(r.stderr || '').toString().trim()}`);
+    fail(`git ${args.join(' ')} failed: ${(r.stderr || '').toString().trim()}`);
   }
   return r.stdout;
 };
 
 /**
- * Профиль публикации продукта (данные, слов о конкретном продукте в коде нет):
- *   snapshot_paths — что публикуется (файлы и каталоги верхнего уровня или вложенные, например `docs/user`);
- *   never          — { "<запись верхнего уровня>": "<причина>" } — что не публикуется никогда;
- *   exclude_paths  — пути внутри snapshot_paths, которые всё же остаются (например `tests/stand`);
- *   as_is_globs    — тесты рядом с исходниками, которые публикуются как написаны (маска с `/` — по пути, иначе по имени);
- *   tests_dir      — каталог тестов, публикуемый как написан (по умолчанию `tests`);
- *   as_is_roots    — где искать тесты рядом с исходниками;
- *   bin_roots      — данные продукта в `bin/`, которые нужны публичной сборке; bin_never — файлы `bin/`, названные манифестами,
- *                    но нужные только закрытой стороне;
- *   generated      — { "<путь в снимке>": "<источник в корне репозитория>" };
- *   purge          — что удаляется из снимка в любом случае;
- *   public_url     — адрес публичного репозитория; committer — { name, email } публикующего коммита (нужны для publish);
- *   sweep_keep     — { "<путь в снимке>": [ "<строка как опубликована>", … ] } — построчный опт-аут для файлов без комментариев
- *                    (данные JSON): пары добавляются в список разрешённых строк; строки, которой в файле нет, — отказ.
+ * Product publication profile (contains no product-specific data or terms in the code):
+ *   snapshot_paths — what is published (top-level or nested files and directories, such as `docs/user`);
+ *   never          — { "<top-level entry>": "<reason>" } — what is never published;
+ *   exclude_paths  — paths inside snapshot_paths that remain included (such as `tests/stand`);
+ *   as_is_globs    — tests alongside source files that are published as written (a mask with `/` matches by path, otherwise by name);
+ *   tests_dir      — test directory published as written (default `tests`);
+ *   as_is_roots    — where to look for tests alongside source files;
+ *   bin_roots      — product data in `bin/` needed by the public build; bin_never — `bin/` files named by manifests,
+ *                    but needed only by the private side;
+ *   generated      — { "<path in snapshot>": "<source in repository root>" };
+ *   purge          — what is removed from the snapshot in any case;
+ *   public_url     — public repository address; committer — { name, email } for the publishing commit (needed for publish);
+ *   sweep_keep     — { "<path in snapshot>": [ "<line as published>", … ] } — line-level opt-out for files without comments
+ *                    (JSON data): pairs are added to the allowlist; a line absent from the file is rejected.
  */
 function readProfile(file) {
   let p;
   try {
     p = JSON.parse(fs.readFileSync(file, 'utf8'));
   } catch {
-    return fail(`профиль публикации не прочитан: ${file}`);
+    return fail(`publication profile could not be read: ${file}`);
   }
   const list = (k, def = []) => {
     const v = p[k] ?? def;
     if (!Array.isArray(v) || v.some((x) => typeof x !== 'string' || x === '')) {
-      fail(`профиль публикации: ${k} — список непустых строк`);
+      fail(`publication profile: ${k} — list of non-empty strings`);
     }
     return v;
   };
   const map = (k) => {
     const v = p[k] ?? {};
     if (typeof v !== 'object' || Array.isArray(v) || Object.values(v).some((x) => typeof x !== 'string' || x === '')) {
-      fail(`профиль публикации: ${k} — объект строк`);
+      fail(`publication profile: ${k} — string-valued object`);
     }
     return v;
   };
@@ -74,10 +74,10 @@ function readProfile(file) {
   };
   if (typeof profile.sweepKeep !== 'object' || Array.isArray(profile.sweepKeep)
     || Object.values(profile.sweepKeep).some((v) => !Array.isArray(v) || v.some((x) => typeof x !== 'string' || x === ''))) {
-    fail('профиль публикации: sweep_keep — объект «путь → список строк»');
+    fail('publication profile: sweep_keep — object mapping paths to lists of strings');
   }
   if (profile.snapshotPaths.length === 0) {
-    fail('профиль публикации: snapshot_paths пуст — публиковать нечего');
+    fail('publication profile: snapshot_paths is empty — nothing to publish');
   }
   return profile;
 }
@@ -114,7 +114,7 @@ function listFiles(dir, base = dir) {
   return out.sort();
 }
 
-/** Имена файлов на строках, которые не целиком комментарий (как `code_file_tokens` оригинала). */
+/** File names on lines that are not entirely comments (like the original `code_file_tokens`). */
 function codeFileTokens(file) {
   const tokens = new Set();
   for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
@@ -128,7 +128,7 @@ function codeFileTokens(file) {
   return [...tokens].sort();
 }
 
-/** Снимает маркеры `# sweep:keep` с `.sh`/`.php`/`.js` и пишет разрешённые пары «путь<TAB>строка как опубликована». */
+/** Removes `# sweep:keep` markers from `.sh`/`.php`/`.js` and writes allowed “path<TAB>line as published” pairs. */
 function takeSweepKeepMarkers(stage, allowFile) {
   const pairs = [];
   for (const rel of listFiles(stage)) {
@@ -163,19 +163,19 @@ function takeSweepKeepMarkers(stage, allowFile) {
 
 function stage(root, stageDir, profile, allowFile, stripRules) {
   if (git(root, ['status', '--porcelain', '-uno']).length !== 0) {
-    fail('рабочее дерево не совпадает с HEAD — снимок делается только с чистого коммита');
+    fail('working tree does not match HEAD — snapshots are made only from a clean commit');
   }
   const commit = git(root, ['rev-parse', 'HEAD']).toString().trim();
   const tracked = git(root, ['ls-files', '-z']).toString('utf8').split('\0').filter(Boolean);
   if (tracked.length === 0) {
-    fail('в репозитории нет файлов под git');
+    fail('the repository has no files tracked by git');
   }
 
   const heads = new Set(tracked.map((f) => f.split('/', 1)[0]));
   const declared = new Set(profile.snapshotPaths.map((p) => p.split('/', 1)[0]));
   const unclassified = [...heads].filter((h) => !declared.has(h) && !Object.hasOwn(profile.never, h)).sort();
   if (unclassified.length) {
-    fail(`записи верхнего уровня ни в snapshot_paths, ни в never: ${unclassified.join(' ')} — решите для каждой: публикуется или остаётся с причиной`);
+    fail(`top-level entries are in neither snapshot_paths nor never: ${unclassified.join(' ')} — decide for each whether it is published or retained with a reason`);
   }
 
   fs.rmSync(stageDir, { recursive: true, force: true });
@@ -184,7 +184,7 @@ function stage(root, stageDir, profile, allowFile, stripRules) {
   for (const p of profile.snapshotPaths) {
     const files = tracked.filter((f) => under(f, p));
     if (files.length === 0) {
-      fail(`объявлено в snapshot_paths, но нет в репозитории: ${p}`);
+      fail(`declared in snapshot_paths but absent from the repository: ${p}`);
     }
     if (p === profile.testsDir) {
       continue;
@@ -217,11 +217,11 @@ function stage(root, stageDir, profile, allowFile, stripRules) {
   for (const rel of roots) {
     const src = binSource(rel);
     if (!src) {
-      fail(`нужного публичной сборке файла нет: bin/${rel}`);
+      fail(`file needed by the public build is missing: bin/${rel}`);
     }
     copy(src, path.join(stageDir, 'bin', rel));
   }
-  // Замыкание: имена существующих файлов bin/ на некомментарных строках публикуемых скриптов, пока не перестанут появляться новые.
+  // Closure: names of existing bin/ files on non-comment lines of published scripts, until no new ones appear.
   for (let changed = true; changed;) {
     changed = false;
     for (const rel of listFiles(path.join(stageDir, 'bin')).filter((f) => /\.(sh|js|py|php)$/.test(f))) {
@@ -246,7 +246,7 @@ function stage(root, stageDir, profile, allowFile, stripRules) {
   for (const [dest, src] of Object.entries(profile.generated)) {
     const f = path.join(root, src);
     if (!fs.existsSync(f)) {
-      fail(`источника генерируемого файла нет: ${src}`);
+      fail(`generated file source is missing: ${src}`);
     }
     fs.copyFileSync(f, path.join(stageDir, dest));
   }
@@ -260,15 +260,15 @@ function stage(root, stageDir, profile, allowFile, stripRules) {
     const present = fs.existsSync(f) ? new Set(fs.readFileSync(f, 'utf8').split('\n')) : new Set();
     const stale = keep.filter((line) => !present.has(line));
     if (stale.length) {
-      fail(`sweep_keep: в ${rel} нет строк ${stale.map((x) => JSON.stringify(x)).join(', ')} — разрешение устарело, уберите его из профиля`);
+      fail(`sweep_keep: ${rel} does not contain lines ${stale.map((x) => JSON.stringify(x)).join(', ')} — the permission is stale; remove it from the profile`);
     }
     fs.appendFileSync(allowFile, keep.map((line) => `${rel}\t${line}\n`).join(''));
     allowed += keep.length;
   }
-  // Теги внутренних ссылок вырезаются после снятия маркеров (иначе вырезатель съел бы сам маркер) и до тестов «как есть».
+  // Internal-reference tags are stripped after removing markers (otherwise the stripper would consume the marker itself) and before “as-is” tests.
   const stripped = stripRules ? stripInternalRefs(stageDir, stripRules) : 0;
 
-  // Тесты публикуются как написаны — после всех правок дерева.
+  // Tests are published as written — after all tree modifications.
   for (const f of tracked) {
     const inTests = under(f, profile.testsDir) && !profile.excludePaths.some((x) => under(f, x));
     const besideSources = profile.asIsRoots.some((r) => under(f, r)) && asIs(f);
@@ -281,8 +281,8 @@ function stage(root, stageDir, profile, allowFile, stripRules) {
 }
 
 /**
- * Проверки готового снимка — команды `core-tests` (состав по профилю, классы шаблонов с построчным опт-аутом). Выполняются все;
- * вывод проверок идёт в stderr как есть. Возвращает число красных и число невыполненных.
+ * Checks the completed snapshot — `core-tests` commands (profile-defined composition, template classes with line-level opt-out). All are run;
+ * check output is passed through to stderr. Returns the number of failures and the number not run.
  */
 function check(root, stageDir, profileFile, sweepRules, allowFile, err) {
   const gates = [
@@ -294,7 +294,7 @@ function check(root, stageDir, profileFile, sweepRules, allowFile, err) {
   for (const [name, args] of gates) {
     const { command, candidates } = findGate(root, name);
     if (command === undefined) {
-      err.write(`BLOCKED: проверка ${name} не установлена (${candidates.join(', ')}) — снимок нельзя считать проверенным.\n`);
+      err.write(`BLOCKED: check ${name} is not installed (${candidates.join(', ')}) — the snapshot cannot be considered verified.\n`);
       broken += 1;
       continue;
     }
@@ -303,7 +303,7 @@ function check(root, stageDir, profileFile, sweepRules, allowFile, err) {
     if (r.status === 1) {
       red += 1;
     } else if (r.status !== 0) {
-      err.write(`BLOCKED: проверка ${name} не выполнилась (код ${r.status ?? r.signal}).\n`);
+      err.write(`BLOCKED: check ${name} failed to run (code ${r.status ?? r.signal}).\n`);
       broken += 1;
     }
   }
@@ -311,11 +311,11 @@ function check(root, stageDir, profileFile, sweepRules, allowFile, err) {
 }
 
 /**
- * `publish-snapshot stage <репозиторий> <каталог снимка> [--profile=<файл>] [--allowlist=<файл>]`: собирает очищенный снимок
- * репозитория для публичного зеркала по профилю публикации (по умолчанию `<репозиторий>/bin/publish-profile.json`); пары
- * «путь<TAB>строка» снятых маркеров `sweep:keep` пишутся в `--allowlist` (по умолчанию рядом со снимком). Отчёт в stdout:
- * `STAGE=`, `ALLOWLIST=`, `COMMIT=`, `FILES=`, `STRIPPED=`. `--strip-rules` — правила вырезания тегов внутренних ссылок
- * (`lib/internal-refs.js`); без них теги не трогаются. Выход: 0 — снимок собран; 1 — отказ (BLOCKED и причина); 2 — неверные аргументы.
+ * `publish-snapshot stage <repository> <snapshot directory> [--profile=<file>] [--allowlist=<file>]`: builds a cleaned snapshot
+ * of the repository for a public mirror according to the publication profile (default `<repository>/bin/publish-profile.json`); pairs
+ * of “path<TAB>line” from removed `sweep:keep` markers are written to `--allowlist` (by default next to the snapshot). stdout report:
+ * `STAGE=`, `ALLOWLIST=`, `COMMIT=`, `FILES=`, `STRIPPED=`. `--strip-rules` — rules for stripping internal-reference tags
+ * (`lib/internal-refs.js`); without them, tags are left untouched. Exit: 0 — snapshot built; 1 — rejected (BLOCKED and reason); 2 — invalid arguments.
  */
 function run(argv, out, err) {
   const opts = {};
@@ -330,10 +330,10 @@ function run(argv, out, err) {
       plain.push(a);
     }
   }
-  const usage = 'Usage: publish-snapshot stage <репозиторий> <каталог снимка> [--profile=<файл>] [--allowlist=<файл>] [--strip-rules=<файл>]\n'
-    + '       publish-snapshot check <репозиторий> <каталог снимка> --sweep-rules=<файл> [--profile=<файл>] [--allowlist=<файл>]\n'
-    + '       publish-snapshot publish <репозиторий> <каталог снимка> --message=<файл> --message-rules=<файл> [--release-zip=<zip>] [--clone=<каталог>] [--dry-run] [--profile=<файл>]\n'
-    + '       publish-snapshot check-release <репозиторий> <zip> [--clone=<каталог>] [--profile=<файл>]\n';
+  const usage = 'Usage: publish-snapshot stage <repository> <snapshot directory> [--profile=<file>] [--allowlist=<file>] [--strip-rules=<file>]\n'
+    + '       publish-snapshot check <repository> <snapshot directory> --sweep-rules=<file> [--profile=<file>] [--allowlist=<file>]\n'
+    + '       publish-snapshot publish <repository> <snapshot directory> --message=<file> --message-rules=<file> [--release-zip=<zip>] [--clone=<directory>] [--dry-run] [--profile=<file>]\n'
+    + '       publish-snapshot check-release <repository> <zip> [--clone=<directory>] [--profile=<file>]\n';
   const needs = { check: ['sweep-rules'], publish: ['message', 'message-rules'] };
   if (!['stage', 'check', 'publish', 'check-release'].includes(plain[0]) || plain.length !== 3 || (needs[plain[0]] || []).some((k) => !opts[k])) {
     err.write(usage);
@@ -346,7 +346,7 @@ function run(argv, out, err) {
   if (plain[0] === 'check') {
     const { red, broken } = check(root, stageDir, profileFile, path.resolve(opts['sweep-rules']), allowFile, err);
     if (red || broken) {
-      err.write(`BLOCKED: снимок не прошёл проверки (красных: ${red}, не выполнено: ${broken}) — публикация остановлена.\n`);
+      err.write(`BLOCKED: snapshot checks failed (failures: ${red}, not run: ${broken}) — publication stopped.\n`);
       return 1;
     }
     out.write(`CHECKED=${stageDir}\n`);
@@ -356,13 +356,13 @@ function run(argv, out, err) {
     try {
       const profile = readProfile(profileFile);
       if (!profile.publicUrl || !profile.committer) {
-        fail('профиль публикации: для публикации нужны public_url и committer { name, email }');
+        fail('publication profile: public_url and committer { name, email } are required for publication');
       }
       let build;
       try {
         build = JSON.parse(fs.readFileSync(path.join(root, 'bin/build-profile.json'), 'utf8'));
       } catch {
-        fail('bin/build-profile.json не прочитан — верхний каталог ZIP неизвестен');
+        fail('bin/build-profile.json could not be read — the ZIP top-level directory is unknown');
       }
       const clone = path.resolve(opts.clone || path.join(require('node:os').homedir(), '.cache/publish-snapshot', path.basename(profile.publicUrl).replace(/\.git$/, '')));
       const o = {
@@ -385,7 +385,7 @@ function run(argv, out, err) {
       try {
         strip = JSON.parse(fs.readFileSync(path.resolve(opts['strip-rules']), 'utf8'));
       } catch {
-        throw new Error(`BLOCKED: правила вырезания тегов не прочитаны: ${opts['strip-rules']}`);
+        throw new Error(`BLOCKED: stripping rules could not be read: ${opts['strip-rules']}`);
       }
     }
     const r = stage(root, stageDir, profile, allowFile, strip);

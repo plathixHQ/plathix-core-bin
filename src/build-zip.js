@@ -22,32 +22,32 @@ const readJson = (file, what) => {
   try {
     return JSON.parse(fs.readFileSync(file, 'utf8'));
   } catch {
-    return fail(`${what} не прочитан: ${file}`);
+    return fail(`${what} could not be read: ${file}`);
   }
 };
 
 const pad = (n) => String(n).padStart(2, '0');
 const stamp = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
 
-const fill = (template, vars) => template.replace(/\{(\w+)\}/g, (_, k) => (k in vars ? vars[k] : fail(`в шаблоне неизвестная переменная {${k}}`)));
+const fill = (template, vars) => template.replace(/\{(\w+)\}/g, (_, k) => (k in vars ? vars[k] : fail(`unknown variable in template: {${k}}`)));
 
-/** Первая версия `X.Y.Z` из заголовка главного файла каталога; пусто — заголовка нет. */
+/** The first `X.Y.Z` version from the catalog's main file header; empty if there is no header. */
 function baseVersion(dir, profileRoot) {
   const ctx = detect(dir, profileRoot);
   const head = fs.readFileSync(path.join(dir, ctx.mainFile), 'utf8');
   const m = /^ \* Version:[ \t]*([0-9]+\.[0-9]+\.[0-9]+)/m.exec(head);
-  return m ? m[1] : fail(`в ${ctx.mainFile} не найдена версия X.Y.Z`);
+  return m ? m[1] : fail(`version X.Y.Z not found in ${ctx.mainFile}`);
 }
 
 const bin = (name) => path.join(__dirname, '..', 'bin', `${name}.js`);
 
 function node(script, args, opts = {}) {
-  // вывод шагов — в журнал (stderr): стандартный вывод сборки занят отчётом `OUT=…`
+  // Step output goes to the log (stderr): the build's standard output is reserved for the `OUT=…` report.
   const r = spawnSync(process.execPath, [script, ...args], { stdio: ['inherit', 2, 'inherit'], ...opts });
   return r.status === null ? 1 : r.status;
 }
 
-/** Шаги производства: каждый получает контекст сборки `c` и выполняет одно действие над stage. */
+/** Production steps: each receives build context `c` and performs one action on the stage. */
 STEPS['build-assets'] = (c) => {
   const r = exec(process.execPath, [bin('build-assets'), c.root], { cwd: c.root, env: { PLX_ASSETS_FORCE_BUILD: '1' } });
   fs.writeFileSync(path.join(c.stageRoot, 'build.log'), r.output);
@@ -57,7 +57,7 @@ STEPS['build-assets'] = (c) => {
   }
 };
 
-/** Рабочая площадка (`src`): исходники, vendor и scoper собираются здесь, итоговое дерево получается шагом `assemble`. */
+/** Work area (`src`): source files, vendor, and scoper output are assembled here; the final tree is produced by `assemble`. */
 STEPS['work-tree'] = (c) => {
   c.tree = path.join(c.stageRoot, 'src');
   fs.mkdirSync(c.tree, { recursive: true });
@@ -68,7 +68,7 @@ STEPS.stage = (c) => {
   stageTrackedTree(c.root, c.tree, { deleteMode: true, excludes });
 };
 
-/** Итоговое дерево = рабочее без исключений сборки (`rsync -a --delete --exclude`; правила — как у `rsync`). */
+/** Final tree = work tree without build exclusions (`rsync -a --delete --exclude`; rules are the same as for `rsync`). */
 STEPS.assemble = (c, p) => {
   const excludes = [...(p.excludes || []), ...c.zip.dev_only_dirs.map((d) => `${d}/*`)];
   const r = exec('rsync', ['-a', '--delete', ...excludes.map((e) => `--exclude=${e}`), `${c.tree}/`, `${c.stageDir}/`]);
@@ -87,7 +87,7 @@ STEPS.remove = (c, p) => {
   }
 };
 
-/** Удаляет путь; в последнем сегменте допустим шаблон оболочки (`assets/*-rtl.css`). */
+/** Removes a path; a shell pattern is allowed in the last segment (`assets/*-rtl.css`). */
 function removeEntry(tree, rel) {
   const dir = path.dirname(rel);
   const leaf = path.basename(rel);
@@ -106,7 +106,7 @@ function removeEntry(tree, rel) {
   }
 }
 
-/** Runtime-зависимости composer в дерево: `composer install --no-dev --no-scripts --no-plugins -o`. */
+/** Installs Composer runtime dependencies into the tree: `composer install --no-dev --no-scripts --no-plugins -o`. */
 STEPS['composer-install'] = (c, p = {}) => {
   const lock = path.join(c.tree, 'composer.lock');
   if (p.lock_from_root === true) {
@@ -123,10 +123,10 @@ STEPS['composer-install'] = (c, p = {}) => {
   }
 };
 
-/** Приведение к виду `json_encode(JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES)`: четыре пробела и `\uXXXX` для не-ASCII. */
+/** Matches `json_encode(JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES)`: four spaces and `\uXXXX` for non-ASCII. */
 const phpPretty = (data) => JSON.stringify(data, null, 4).replace(/[^\x00-\x7f]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
-/** Реестр `installed.json` берёт autoload пакетов из их собственных `composer.json` после переименования пространств имён. */
+/** The `installed.json` registry takes package autoload data from their own `composer.json` files after namespace prefixing. */
 function syncRegistry(tree) {
   const registry = path.join(tree, 'vendor/composer/installed.json');
   if (!fs.existsSync(registry)) {
@@ -150,7 +150,7 @@ function syncRegistry(tree) {
   return patched;
 }
 
-/** Изоляция vendor и src через php-scoper, затем синхронизация реестра и повторный `dump-autoload`. */
+/** Isolates vendor and src through php-scoper, then synchronizes the registry and runs `dump-autoload` again. */
 STEPS['scope-vendor'] = (c) => {
   const scoper = path.join(c.root, 'tools/vendor/bin/php-scoper');
   if (!fs.existsSync(scoper)) {
@@ -181,7 +181,7 @@ STEPS['scope-vendor'] = (c) => {
   }
 };
 
-/** `BUILD_INFO` в итоговом дереве: коммит, грязное ли дерево, время; для release грязное дерево блокирует сборку. */
+/** `BUILD_INFO` in the final tree: commit, whether the tree is dirty, and time; for release, a dirty tree blocks the build. */
 STEPS['build-info'] = (c) => {
   const git = (...a) => exec('git', ['-C', c.root, ...a]);
   const commit = git('rev-parse', 'HEAD').output.trim();
@@ -258,7 +258,7 @@ STEPS['normalize-permissions'] = (c) => {
 
 const sha256 = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 
-/** Команда проверки продукта (`vendor/bin/<имя>`); подстановки `{repo}`, `{zip}`, `{stage}`, `{tree}`, `{i18n}`, `{version}`. */
+/** Product verification command (`vendor/bin/<name>`); substitutions `{repo}`, `{zip}`, `{stage}`, `{tree}`, `{i18n}`, `{version}`. */
 function runGate(c, name, args, vars, { failOnOutput = false } = {}) {
   const { command, candidates } = findGate(c.root, name);
   if (command === undefined) {
@@ -273,23 +273,23 @@ function runGate(c, name, args, vars, { failOnOutput = false } = {}) {
   }
 }
 
-/** Имена пакетов из `composer.lock` корня (для проверок runtime-vendor). */
+/** Package names from the root `composer.lock` (for runtime-vendor checks). */
 function lockPackages(root) {
   const lock = readJson(path.join(root, 'composer.lock'), 'composer.lock');
   return (lock.packages || []).map((p) => p.name);
 }
 
-/** Шлюзы проверок готового артефакта: список `verify` профиля. */
+/** Verification gates for the finished artifact: the profile's `verify` list. */
 function runGates(c, zip, unpacked) {
   for (const [name, ...rest] of c.build.verify || []) {
     runGate(c, name, rest, { zip, stage: unpacked });
   }
 }
 
-/** Проверка в середине сборки: команда продукта над текущим деревом. */
+/** Mid-build verification: a product command run against the current tree. */
 STEPS.gate = (c, p) => runGate(c, p.command, p.args || [], {}, { failOnOutput: p.fail_on_output === true });
 
-/** Сборка переводов во временный каталог (`build-i18n --out`); для release ещё и сверка каталога с генератором. */
+/** Builds translations in a temporary directory (`build-i18n --out`); for release, also checks the catalog against the generator. */
 STEPS['i18n-build'] = (c) => {
   c.i18nDir = fs.mkdtempSync(path.join(os.tmpdir(), 'plx-i18n-build-'));
   if (node(bin('build-i18n'), [c.root, `--out=${c.i18nDir}`]) !== 0) {
@@ -302,7 +302,7 @@ STEPS['i18n-build'] = (c) => {
   }
 };
 
-/** Собранные переводы — в дерево (`languages/`): зеркало каталога сборки, затем удаление исходников `.po`, `.pot` по списку. */
+/** Copies built translations into the tree (`languages/`): mirrors the build catalog, then removes `.po` and `.pot` source files from the list. */
 STEPS['i18n-copy'] = (c, p) => {
   if (!c.i18nDir) {
     fail('i18n-copy: i18n-build did not run');
@@ -317,7 +317,7 @@ STEPS['i18n-copy'] = (c, p) => {
   }
 };
 
-/** Оставшиеся от упавших сборок каталоги stage старше суток удаляются (свежие — чужая идущая сборка — не трогаем). */
+/** Stage directories left by failed builds are removed after one day (fresh ones may belong to another running build and are left alone). */
 function purgeStaleStages(prefix) {
   const dir = os.tmpdir();
   for (const name of fs.readdirSync(dir)) {
@@ -331,34 +331,34 @@ function purgeStaleStages(prefix) {
         fs.rmSync(full, { recursive: true, force: true });
       }
     } catch {
-      /* исчез между чтением и проверкой */
+      /* disappeared between reading and checking */
     }
   }
 }
 
-/** Размер файла для отчёта: как `du -h --apparent-size`. */
+/** File size for the report: like `du -h --apparent-size`. */
 function humanSize(file) {
   const r = exec('du', ['-h', '--apparent-size', file]);
   return r.code === 0 ? r.output.split(/\s/)[0] : '?';
 }
 
 /**
- * Профиль сборки по виду: `test` и `release` читают `bin/build-profile.json`; `analysis` — собственный
- * `bin/analysis-profile.json` продукта (то же дерево, что у релиза, но без изоляции vendor и src: исходники такие, какими их
- * видят тесты и статический анализ другого репозитория).
+ * Build profile by kind: `test` and `release` read `bin/build-profile.json`; `analysis` uses the product's own
+ * the product's `bin/analysis-profile.json` (the same tree as release, but without vendor and src isolation: source files as
+ * seen by tests and static analysis from another repository).
  */
 function profileFile(kind) {
   return kind === 'analysis' ? 'bin/analysis-profile.json' : 'bin/build-profile.json';
 }
 
 function pipeline(root, kind) {
-  const build = readJson(path.join(root, profileFile(kind)), 'профиль сборки');
-  const zip = readJson(path.join(root, 'bin/zip-profile.json'), 'профиль состава');
+  const build = readJson(path.join(root, profileFile(kind)), 'build profile');
+  const zip = readJson(path.join(root, 'bin/zip-profile.json'), 'contents profile');
   for (const key of ['dev_only_dirs', 'build_only_paths']) {
     zip[key] = Array.isArray(zip[key]) ? zip[key] : [];
   }
   if (kind === 'analysis') {
-    // Дерево для анализа и тестов другого репозитория: каталоги разработки (правила PHPStan, контракты) остаются.
+    // Tree for analysis and tests from another repository: development directories (PHPStan rules, contracts) remain.
     zip.dev_only_dirs = [];
   }
   const base = baseVersion(path.resolve(root, process.env.PLX_BASE_VERSION_DIR || build.base_version_from || '.'), root);
@@ -380,7 +380,7 @@ function pipeline(root, kind) {
       const params = typeof spec === 'string' ? {} : spec;
       const name = typeof spec === 'string' ? spec : spec.step;
       if (!STEPS[name]) {
-        fail(`неизвестный шаг сборки: ${name}`);
+        fail(`unknown build step: ${name}`);
       }
       STEPS[name](c, params);
     }
@@ -426,7 +426,7 @@ function pipeline(root, kind) {
   }
 }
 
-/** Публикация файла атомарным переименованием из соседнего временного; хэш сверяется до замены. */
+/** Publishes a file by atomically renaming a neighboring temporary file; the hash is checked before replacement. */
 function publish(src, dest, expected) {
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   const tmp = `${dest}.publish.${process.pid}`;
@@ -439,15 +439,15 @@ function publish(src, dest, expected) {
 }
 
 /**
- * `build-zip <корень репозитория> [test|release|analysis]`: собирает ZIP по профилям продукта `bin/build-profile.json` (шаги,
- * имя, псевдоним `latest`, исключения, команды проверок) и `bin/zip-profile.json` (роли). Проверки Z1 — команды
- * `vendor/bin/*` продукта, их список в профиле. Выход: 0 — собрано и доставлено в `builds/`; 1 — сбой сборки или проверки
- * (путь stage печатается как `STAGE=`); 2 — аргументы.
+ * `build-zip <repository root> [test|release|analysis]`: builds a ZIP from the product's `bin/build-profile.json` profiles (steps,
+ * name, `latest` alias, exclusions, verification commands) and `bin/zip-profile.json` (roles). Z1 checks are the product's
+ * the product's `vendor/bin/*` commands, listed in the profile. Output: 0 — built and delivered to `builds/`; 1 — build or verification failure
+ * (the stage path is printed as `STAGE=`); 2 — invalid arguments.
  */
 function run(argv, out, err) {
   const [rootArg, kindArg = 'test'] = argv;
   if (!rootArg || !['test', 'release', 'analysis'].includes(kindArg) || argv.length > 2) {
-    err.write('Usage: build-zip <корень репозитория> [test|release|analysis]\n');
+    err.write('Usage: build-zip <repository root> [test|release|analysis]\n');
     return 2;
   }
   const root = path.resolve(rootArg);
@@ -466,7 +466,7 @@ function run(argv, out, err) {
 }
 
 const lockSettings = (root, kind = 'test') => {
-  const build = readJson(path.join(root, profileFile(kind)), 'профиль сборки');
+  const build = readJson(path.join(root, profileFile(kind)), 'build profile');
   return { file: path.resolve(root, build.lock_file || '.build.lock'), timeout: Number(build.lock_timeout_sec || 900) };
 };
 
@@ -475,9 +475,9 @@ function lockFileOf(root, kind = 'test') {
 }
 
 /**
- * Сборки одного дерева идут по очереди: процесс перезапускает себя под `flock` (ядро снимает блокировку при гибели
- * процесса, мёртвой блокировки не бывает). Занято — ждём до `lock_timeout_sec` профиля и называем держателя.
- * Нет `flock` — отказ (fail-closed).
+ * Builds for one tree run sequentially: the process restarts itself under `flock` (the kernel releases the lock when the
+ * process dies, so stale locks do not occur). If busy, wait up to the profile's `lock_timeout_sec` and identify the holder.
+ * If `flock` is unavailable, refuse to proceed (fail-closed).
  */
 function underLock(root, argv, err) {
   if (which('flock') === null) {

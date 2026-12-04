@@ -4,8 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 /**
- * Команда проверки продукта (из `core-tests`): ищется в каталогах `PLX_GATES_PATH` (через `:`), затем в `vendor/bin` корня
- * продукта. Единственное место, где записан этот поиск. Возвращает путь (или `undefined`) и все места, где искали.
+ * Product check command (from `core-tests`): searched for in the `PLX_GATES_PATH` directories (separated by `:`), then in
+ * the product root's `vendor/bin`. The only place where this search is defined. Returns the path (or `undefined`) and all
+ * locations searched.
  */
 function findGate(root, name) {
   const dirs = [...(process.env.PLX_GATES_PATH || '').split(':').filter(Boolean), path.join(root, 'vendor/bin')];

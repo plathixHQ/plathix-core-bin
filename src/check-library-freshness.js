@@ -12,21 +12,21 @@ const readJson = (file) => {
   }
 };
 
-/** Версия composer-пакета из `vendor/composer/installed.json`; пусто, если пакета нет. */
+/** Composer package version from `vendor/composer/installed.json`; empty if the package is missing. */
 function composerVersion(root, name) {
   const installed = readJson(path.join(root, 'vendor/composer/installed.json'));
   const pkg = installed && Array.isArray(installed.packages) ? installed.packages.find((p) => p.name === name) : null;
   return pkg ? String(pkg.version) : '';
 }
 
-/** Версия alpinejs из `package.json`: без префикса `^`, `~` и подобных. */
+/** alpinejs version from `package.json`: without the `^`, `~`, or similar prefix. */
 function alpineVersion(root) {
   const pkg = readJson(path.join(root, 'package.json'));
   const spec = pkg && pkg.dependencies && pkg.dependencies.alpinejs;
   return typeof spec === 'string' ? spec.replace(/^[^0-9]*/, '') : '';
 }
 
-/** Версия `@vue/reactivity`, на которую в `pnpm-lock.yaml` опирается alpinejs. */
+/** Version of `@vue/reactivity` that alpinejs relies on in `pnpm-lock.yaml`. */
 function vueReactivityVersion(root) {
   let lock = '';
   try {
@@ -39,9 +39,9 @@ function vueReactivityVersion(root) {
 }
 
 /**
- * `check-library-freshness [<корень>]`: гейт свежести бандлед-библиотек перед подачей на WordPress.org: сравнивает
- * закоммиченные версии (alpinejs, @vue/reactivity, action-scheduler, svg-sanitize) с последними в npm и на GitHub.
- * Не удалось узнать последнюю версию — предупреждение, не отказ. Выход: 0 — всё актуально; 1 — есть отставание.
+ * `check-library-freshness [<root>]`: freshness gate for bundled libraries before submission to WordPress.org: compares
+ * committed versions (alpinejs, @vue/reactivity, action-scheduler, svg-sanitize) with the latest versions on npm and GitHub.
+ * If the latest version cannot be determined, issue a warning rather than failing. Exit: 0 — everything is current; 1 — something is outdated.
  */
 function run(argv, out, err) {
   const root = path.resolve(argv[0] || process.cwd());
@@ -51,13 +51,13 @@ function run(argv, out, err) {
       out.write(`STALE: ${label} committed=${committed} latest=${latest}\n`);
       stale = true;
     } else {
-      out.write(`OK: ${label} committed=${committed} (актуально)\n`);
+      out.write(`OK: ${label} committed=${committed} (current)\n`);
     }
   };
   const npm = (pkg, committed) => {
     const r = exec('npm', ['view', pkg, 'version']);
     if (r.code !== 0 || r.output.trim() === '') {
-      err.write(`WARN: не удалось получить latest для ${pkg} из npm registry\n`);
+      err.write(`WARN: failed to get latest for ${pkg} from the npm registry\n`);
       return;
     }
     report(pkg, committed, r.output.trim());
@@ -65,7 +65,7 @@ function run(argv, out, err) {
   const github = (label, slug, committed) => {
     const r = exec('gh', ['api', `repos/${slug}/releases/latest`, '--jq', '.tag_name']);
     if (r.code !== 0 || r.output.trim() === '') {
-      err.write(`WARN: не удалось получить latest release для ${label} из GitHub\n`);
+      err.write(`WARN: failed to get the latest release for ${label} from GitHub\n`);
       return;
     }
     report(label, committed.replace(/^v/, ''), r.output.trim().replace(/^v/, ''));
@@ -90,10 +90,10 @@ function run(argv, out, err) {
   }
   out.write('---\n');
   if (stale) {
-    err.write('FAIL: хотя бы одна бандлед-библиотека отстаёт от latest. Обновите её и пересоберите ZIP до подачи на WordPress.org.\n');
+    err.write('FAIL: at least one bundled library is behind the latest version. Update it and rebuild the ZIP before submitting to WordPress.org.\n');
     return 1;
   }
-  out.write('PASS: все проверенные библиотеки актуальны.\n');
+  out.write('PASS: all checked libraries are current.\n');
   return 0;
 }
 

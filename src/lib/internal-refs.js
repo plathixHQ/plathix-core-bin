@@ -4,16 +4,16 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 /**
- * Вырезание тегов внутренних ссылок из комментариев публичной копии: обёртка тега удаляется, маркер процесса заменяется на
- * `[internal]`, хвостовые пробелы строки комментария убираются. Шаблоны — данные вызывающего:
- *   { "marker": "<регулярное выражение маркера>", "wrapper": "<регулярное выражение обёртки>",
- *     "anchor": "<знак перед хвостовым `//`>", "collapse_joint": true }
- * Точка шаблонов — `[^\n]`, а не `.`: построчная обработка работает по `\n`, и `\r` остаётся частью строки.
+ * Strips internal-reference tags from comments in the public copy: the tag wrapper is removed, the process marker is replaced with
+ * `[internal]`, and trailing whitespace is removed from the comment line. Patterns are provided by the caller:
+ *   { "marker": "<marker regular expression>", "wrapper": "<wrapper regular expression>",
+ *     "anchor": "<character before the trailing `//`>", "collapse_joint": true }
+ * The pattern dot is `[^\n]`, not `.`: line-by-line processing uses `\n`, and `\r` remains part of the line.
  */
 function compile(rules) {
   const need = (k) => {
     if (typeof rules[k] !== 'string' || rules[k] === '') {
-      throw new Error(`BLOCKED: правила вырезания тегов: нужна непустая строка ${k}`);
+      throw new Error(`BLOCKED: tag-stripping rules: a non-empty string is required for ${k}`);
     }
     return rules[k];
   };
@@ -36,7 +36,7 @@ function compile(rules) {
 
 const clean = (re, s) => s.replace(re.wrap, '').replace(re.marker, '[internal]');
 
-/** Строки с окончаниями: `[тело, окончание]`, окончание — `\n` или пусто у последней строки без перевода. */
+/** Lines with terminators: `[body, terminator]`, where the terminator is `\n` or empty for the final unterminated line. */
 function lines(text) {
   const out = [];
   let i = 0;
@@ -99,7 +99,7 @@ function codePass(re, text) {
 
 const CODE = new Set(['php', 'js', 'css', 'ts', 'mjs', 'cjs']);
 
-/** Применяет вырезание ко всем подходящим файлам каталога; возвращает число изменённых файлов. */
+/** Applies stripping to all matching files in the directory; returns the number of changed files. */
 function stripInternalRefs(dir, rules) {
   const re = compile(rules);
   let changed = 0;

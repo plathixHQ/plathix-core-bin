@@ -4,10 +4,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 /**
- * Контекст плагина по корню репозитория: слаг — имя главного файла (единственный `*.php` в корне
- * с заголовком `Plugin Name:`); различия продукта — данные его профиля `bin/product-profile.json`
- * (`version_constant`, `readme_stable_tag`, необязательно `ci_cache_leaf`, `pre_build_checks`); профиль можно взять из другого
- * каталога (`profileRoot`): в stage сборки `bin/` нет. Пакет не содержит знаний о конкретных продуктах.
+ * Plugin context based on the repository root: the slug is the main file name (the only `*.php` in the root
+ * with a `Plugin Name:` header); product differences come from its `bin/product-profile.json` profile data
+ * (`version_constant`, `readme_stable_tag`, optionally `ci_cache_leaf`, `pre_build_checks`); the profile can be taken from another
+ * directory (`profileRoot`): `bin/` is absent in the build stage. The package contains no product-specific knowledge.
  */
 function detect(root, profileRoot = root) {
   const dir = path.resolve(root);
@@ -18,7 +18,7 @@ function detect(root, profileRoot = root) {
       return { root: dir, slug: name.slice(0, -4), mainFile: name, ...readProfile(path.resolve(profileRoot)) };
     }
   }
-  throw new Error(`не найден главный файл плагина (нет *.php с заголовком "Plugin Name:") в ${dir}`);
+  throw new Error(`main plugin file not found (no *.php with a "Plugin Name:" header) in ${dir}`);
 }
 
 function readProfile(dir) {
@@ -27,10 +27,10 @@ function readProfile(dir) {
   try {
     data = JSON.parse(fs.readFileSync(file, 'utf8'));
   } catch {
-    throw new Error(`нет профиля продукта или он не разобран: ${file}`);
+    throw new Error(`product profile is missing or could not be parsed: ${file}`);
   }
   if (typeof data.version_constant !== 'string' || data.version_constant === '' || typeof data.readme_stable_tag !== 'boolean') {
-    throw new Error(`в профиле ${file} нужны version_constant (строка) и readme_stable_tag (булево)`);
+    throw new Error(`profile ${file} requires version_constant (string) and readme_stable_tag (boolean)`);
   }
   return {
     versionConstant: data.version_constant,
