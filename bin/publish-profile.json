@@ -15,7 +15,12 @@
     "AGENTS.md": "AI tooling",
     "CLAUDE.md": "AI tooling"
   },
-  "exclude_paths": [],
+  "exclude_paths": [
+    "bin/publish-profile.json",
+    "bin/publish-sweep-rules.json",
+    "bin/publish-strip-rules.json",
+    "bin/publish-message-rules.json"
+  ],
   "as_is_globs": [
     "*/__tests__/*",
     "*/__mocks__/*",
@@ -41,31 +46,7 @@
     ".cursor",
     ".github/copilot-instructions.md"
   ],
-  "sweep_keep": {
-    "bin/publish-profile.json": [
-      "    \".claude\": \"AI tooling\",",
-      "    \"AGENTS.md\": \"AI tooling\",",
-      "    \"CLAUDE.md\": \"AI tooling\"",
-      "    \"CLAUDE.md\",",
-      "    \"AGENTS.md\",",
-      "    \".claudeignore\",",
-      "    \".claude\",",
-      "    \".mcp.json\",",
-      "    \".cursorrules\",",
-      "    \".cursor\",",
-      "    \".github/copilot-instructions.md\""
-    ],
-    "bin/publish-sweep-rules.json": [
-      "      \"pattern\": \"PLX-[A-Z0-9]+(-[A-Za-z0-9]+)*|DEBT-[0-9]+|issue #[0-9]+|Skeptic Record|open-questions|root cause|non-goals|@internal-ref\\\\(\",",
-      "      \"pattern\": \"claude|anthropic|chatgpt|copilot|codex(?!\\\\.wordpress\\\\.org)|\\\\bgpt\\\\b\","
-    ],
-    "bin/publish-strip-rules.json": [
-      "  \"marker\": \"PLX-[A-Z0-9]+(-[A-Za-z0-9]+)*|DEBT-[0-9]+|CTAN-[A-Z0-9]+|MSC-[0-9]+|CEC-[0-9]+|WIPE-[0-9]+|BOUNDDTO-[0-9]+|(?i:issue\\\\s*#[0-9]+|skeptic record|open-questions|root cause|non-goals|spec\\\\s*§|spec\\\\s*ref|spec\\\\s*sec|confirmed on a live stand)\","
-    ],
-    "bin/publish-message-rules.json": [
-      "      \"pattern\": \"sybered|claude|anthropic|chatgpt|copilot\","
-    ]
-  },
+  "sweep_keep": {},
   "public_url": "https://github.com/plathixHQ/plathix-core-bin.git",
   "committer": {
     "name": "Plathix Publish Bot",
