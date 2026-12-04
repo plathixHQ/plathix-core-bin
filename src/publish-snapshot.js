@@ -358,11 +358,15 @@ function run(argv, out, err) {
       if (!profile.publicUrl || !profile.committer) {
         fail('publication profile: public_url and committer { name, email } are required for publication');
       }
-      let build;
-      try {
-        build = JSON.parse(fs.readFileSync(path.join(root, 'bin/build-profile.json'), 'utf8'));
-      } catch {
-        fail('bin/build-profile.json could not be read — the ZIP top-level directory is unknown');
+      // The ZIP top-level directory matters only when a release ZIP is checked; a package without a build profile publishes without one.
+      const needsZip = plain[0] === 'check-release' || Boolean(opts['release-zip']);
+      let build = {};
+      if (needsZip) {
+        try {
+          build = JSON.parse(fs.readFileSync(path.join(root, 'bin/build-profile.json'), 'utf8'));
+        } catch {
+          fail('bin/build-profile.json could not be read — the ZIP top-level directory is unknown');
+        }
       }
       const clone = path.resolve(opts.clone || path.join(require('node:os').homedir(), '.cache/publish-snapshot', path.basename(profile.publicUrl).replace(/\.git$/, '')));
       const o = {
