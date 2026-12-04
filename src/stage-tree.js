@@ -3,10 +3,10 @@
 const { stageTrackedTree, removeTestFiles, removeSourceOnlyFiles, DEFAULT_SOURCE_ONLY_GLOBS } = require('./lib/stage-tree');
 
 /**
- * `stage-tree <источник> <назначение> [--delete] [--exclude=ШАБЛОН]... [--strip-tests] [--strip-source-only[=ШАБЛОН]...]`:
- * копирует отслеживаемые git файлы источника в назначение (stage), кроме исключённых (первая часть пути, имя или весь
- * путь совпадают с шаблоном оболочки); `--strip-tests` убирает тестовые файлы, `--strip-source-only` — исходные ресурсы
- * модулей. Выход: 0 — готово; 1 — git недоступен или после удаления что-то осталось; 2 — плохие аргументы.
+ * `stage-tree <source> <destination> [--delete] [--exclude=PATTERN]... [--strip-tests] [--strip-source-only[=PATTERN]...]`:
+ * copies tracked git files from source to destination (stage), except excluded ones (the first path component, name, or
+ * entire path matches a shell pattern); `--strip-tests` removes test files, `--strip-source-only` — source resources
+ * from modules. Exit: 0 — done; 1 — git is unavailable or something remains after deletion; 2 — invalid arguments.
  */
 function run(argv, out, err) {
   const positional = [];

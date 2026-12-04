@@ -7,28 +7,29 @@ const { exec, requireDelivered, buildInfo, installViaWpCli } = require('./lib/de
 const { ciVerdict } = require('./lib/mirror-publish');
 
 /**
- * `deploy-instance <корень репозитория> <установка> <zip>`: ставит доставленный сборкой ZIP на установку (стенд или
- * прод). Установка — файл `${PLATHIX_SECRETS_DIR}/wp_env_<установка>` вне репозиториев: строки `ключ=значение`, читаются
- * как данные. Метод — поле `method`:
- *   `wp_cli`    — стенд с WordPress в docker-контейнере: `ssh` (`пользователь@хост`), `plugin_root`, `container`
- *                 (то же, что `deploy-stand`);
- *   `scp_unzip` — хостинг, где PHP командной строки ниже нужного WP-CLI: `url`, `host`, `user`, `pass`, `wp_path`; архив
- *                 копируется, распаковывается рядом с живым плагином, главный файл и BUILD_INFO проверяются ДО замены,
- *                 замена атомарная (иначе двумя переименованиями), затем сайт по `url` не должен отвечать 5xx; провал
- *                 замены или 5xx — откат к прежнему плагину.
- * Перед `scp_unzip` печатается статус CI коммита архива (по origin репозитория): сигнал человеку, не стоп — деплой бывает
- * откатом; красный CI в терминале спрашивает подтверждение, без терминала — предупреждение. `PLX_DEPLOY_SKIP_CI_CHECK=1`
- * — без проверки. Выход: 0 — стоит этот ZIP; 1 — нет (или откачено); 2 — не запускался.
+ * `deploy-instance <repository root> <installation> <zip>`: installs the ZIP delivered by the build on an installation
+ * (staging or production). The installation is the `${PLATHIX_SECRETS_DIR}/wp_env_<installation>` file outside repositories:
+ * lines are `key=value` and are read as data. The method is the `method` field:
+ *   `wp_cli`    — staging with WordPress in a docker container: `ssh` (`user@host`), `plugin_root`, `container`
+ *                 (the same as `deploy-stand`);
+ *   `scp_unzip` — hosting where the command-line PHP is below the required WP-CLI version: `url`, `host`, `user`, `pass`,
+ *                 `wp_path`; the archive is copied and unpacked next to the live plugin, the main file and BUILD_INFO are
+ *                 checked BEFORE replacement, replacement is atomic (or uses two renames), then the site at `url` must not
+ *                 respond with 5xx; a replacement failure or 5xx rolls back to the previous plugin.
+ * Before `scp_unzip`, the CI status of the archive's commit is printed (from the repository's origin): a signal for the
+ * operator, not a stop — deployment may roll back; red CI in a terminal asks for confirmation, without a terminal it warns.
+ * `PLX_DEPLOY_SKIP_CI_CHECK=1` skips the check. Exit: 0 — this ZIP is installed; 1 — it is not (or was rolled back);
+ * 2 — it was not started.
  */
 function main(args, out, err) {
   if (args.length !== 3) {
-    err.write('Usage: deploy-instance <корень репозитория> <установка> <zip>\n');
+    err.write('Usage: deploy-instance <repository root> <installation> <zip>\n');
     return 2;
   }
   const [root, id, zipArg] = args;
   const secrets = process.env.PLATHIX_SECRETS_DIR;
   if (!secrets) {
-    err.write('deploy-instance: не задан PLATHIX_SECRETS_DIR\n');
+    err.write('deploy-instance: PLATHIX_SECRETS_DIR is not set\n');
     return 2;
   }
   let slug;
@@ -41,18 +42,18 @@ function main(args, out, err) {
   const file = path.join(secrets, `wp_env_${id}`);
   if (!fs.existsSync(file)) {
     const known = fs.existsSync(secrets) ? fs.readdirSync(secrets).filter((n) => n.startsWith('wp_env_')).map((n) => n.slice(7)) : [];
-    err.write(`deploy-instance: неизвестная установка ${id} (нет ${file}); известные: ${known.join(', ') || 'нет'}\n`);
+    err.write(`deploy-instance: unknown installation ${id} (${file} does not exist); known: ${known.join(', ') || 'none'}\n`);
     return 2;
   }
   const fields = readFields(file);
   const need = { wp_cli: ['ssh', 'plugin_root', 'container'], scp_unzip: ['url', 'host', 'user', 'pass', 'wp_path'] }[fields.method];
   if (!need) {
-    err.write(`deploy-instance: установка ${id}: метод '${fields.method || ''}' не поддержан (wp_cli, scp_unzip) — поле method= в ${file}\n`);
+    err.write(`deploy-instance: installation ${id}: method '${fields.method || ''}' is not supported (wp_cli, scp_unzip) — use method= in ${file}\n`);
     return 2;
   }
   const absent = need.filter((k) => !fields[k]);
   if (absent.length > 0) {
-    err.write(`deploy-instance: установка ${id}: для method=${fields.method} не хватает полей ${absent.join(', ')} в ${file}\n`);
+    err.write(`deploy-instance: installation ${id}: method=${fields.method} is missing fields ${absent.join(', ')} in ${file}\n`);
     return 2;
   }
   const zip = path.resolve(zipArg);
@@ -69,7 +70,7 @@ function main(args, out, err) {
   return scpUnzip({ slug, zip, ...fields }, out, err);
 }
 
-/** Поля файла установки: `ключ=значение` построчно; значение — всё после первого `=` (пароль может содержать `=`). */
+/** Installation file fields: one `key=value` per line; the value is everything after the first `=` (the password may contain `=`). */
 function readFields(file) {
   const fields = {};
   for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
@@ -81,7 +82,7 @@ function readFields(file) {
   return fields;
 }
 
-/** Статус CI коммита архива. false — оператор в терминале отказался ставить сборку с красным CI. */
+/** CI status of the archive's commit. false — the terminal operator declined to install a build with red CI. */
 function ciWarning(root, zip, slug, out, err) {
   if (process.env.PLX_DEPLOY_SKIP_CI_CHECK === '1') {
     out.write('>> CI check skipped (PLX_DEPLOY_SKIP_CI_CHECK=1)\n');
@@ -121,7 +122,7 @@ function ciWarning(root, zip, slug, out, err) {
   return true;
 }
 
-/** Атомарный обмен каталогов на машине установки (renameat2 RENAME_EXCHANGE через perl); код 2 — недоступен. */
+/** Atomic directory exchange on the installation machine (renameat2 RENAME_EXCHANGE via perl); code 2 — unavailable. */
 const EXCHANGE = `exchange() {
   command -v perl >/dev/null 2>&1 || return 2
   perl -MPOSIX -e 'my %nr = (x86_64 => 316, aarch64 => 276, i386 => 353, i686 => 353); my $n = $nr{ (POSIX::uname())[4] } // exit 2; exit(syscall($n, -100, $ARGV[0], -100, $ARGV[1], 2) == 0 ? 0 : 1);' "$1" "$2"
@@ -185,27 +186,27 @@ function scpUnzip({ slug, zip, url, host, user, pass, wp_path: wpPath }, out, er
   out.write(`>> host=${host} user=${user} wp=${wpPath} method=scp-unzip\n`);
   const copy = exec('sshpass', ['-e', 'scp', ...sshOpts, zip, `${user}@${host}:${remoteZip}`], { env });
   if (copy.code !== 0) {
-    err.write(`ERROR: архив не скопирован: ${copy.out.trim()}\n`);
+    err.write(`ERROR: archive was not copied: ${copy.out.trim()}\n`);
     return 1;
   }
   const remote = (script, ...args) => exec('sshpass', ['-e', 'ssh', ...sshOpts, `${user}@${host}`, 'sh', '-s', '--', ...args], { input: script, env });
   const swap = remote(SWAP, wpPath, slug, remoteZip, backup, incoming);
   out.write(swap.out);
   if (swap.code === 3) {
-    err.write(`ERROR: новая сборка ${slug} не прошла проверку ДО замены — живой плагин не тронут.\n`);
+    err.write(`ERROR: new build ${slug} failed the pre-replacement check — the live plugin was not touched.\n`);
     return 1;
   }
   const kept = (/^BACKUP=(.+)$/m.exec(swap.stdout) || [])[1] || '';
   let rollback = false;
   if (swap.code !== 0) {
-    err.write(`ERROR: шаг замены не удался (rc=${swap.code}).\n`);
+    err.write(`ERROR: replacement step failed (rc=${swap.code}).\n`);
     rollback = true;
   } else {
     const probe = exec('curl', ['-s', '-o', '/dev/null', '-w', '%{http_code}', url]);
     const httpCode = probe.code === 0 ? probe.stdout.trim() : '000';
     out.write(`>> http_code=${httpCode}\n`);
     if (/^5/.test(httpCode)) {
-      err.write('ERROR: сайт отвечает 5xx после деплоя.\n');
+      err.write('ERROR: site responds with 5xx after deployment.\n');
       rollback = true;
     }
   }
@@ -214,18 +215,18 @@ function scpUnzip({ slug, zip, url, host, user, pass, wp_path: wpPath }, out, er
     return 0;
   }
   if (!kept) {
-    err.write(`ERROR: прежнего ${slug} не было (первая установка) — откатывать не к чему; проверьте ${wpPath}/wp-content/plugins/${slug}.\n`);
+    err.write(`ERROR: there was no previous ${slug} (first installation) — nothing to roll back to; check ${wpPath}/wp-content/plugins/${slug}.\n`);
     return 1;
   }
   const failed = `.${slug}-failed-${ts}`;
   const back = remote(ROLLBACK, wpPath, slug, kept, failed);
   out.write(back.out);
   if (back.code !== 0) {
-    err.write(`ERROR: автоматический откат НЕ удался (rc=${back.code}). Вручную на ${host}:\n`
+    err.write(`ERROR: automatic rollback FAILED (rc=${back.code}). Manually on ${host}:\n`
       + `  cd '${wpPath}/wp-content/plugins' && mv '${slug}' '${failed}'; mv '${kept}' '${slug}'\n`);
     return 1;
   }
-  err.write(`ERROR: деплой откачен к прежнему ${slug}; провалившаяся сборка оставлена как ${failed}.\n`);
+  err.write(`ERROR: deployment rolled back to the previous ${slug}; the failed build was left as ${failed}.\n`);
   return 1;
 }
 

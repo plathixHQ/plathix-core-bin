@@ -5,8 +5,8 @@ const { spawnSync } = require('node:child_process');
 const { resolve } = require('./lib/wp-cli');
 
 /**
- * `wp-cli-local <аргументы wp>`: запускает WP-CLI репозитория (корень — `WP_CLI_ROOT`, по умолчанию текущий каталог),
- * передавая аргументы как есть. Выход — код WP-CLI; 1 — WP-CLI не найден.
+ * `wp-cli-local <wp arguments>`: runs the repository's WP-CLI (root — `WP_CLI_ROOT`, current directory by default),
+ * passing arguments through unchanged. Output — the WP-CLI exit code; 1 — WP-CLI not found.
  */
 function run(args, out, err) {
   const root = path.resolve(process.env.WP_CLI_ROOT || process.cwd());

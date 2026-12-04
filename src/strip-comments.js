@@ -6,7 +6,7 @@ const { spawnSync } = require('node:child_process');
 
 const PHP_DIR = path.join(__dirname, '..', 'php');
 
-/** Вид комментариев по расширению файла; пусто — файл не обрабатывается. */
+/** Comment type by file extension; empty means the file is not processed. */
 function commentKind(file) {
   if (/\.php$/.test(file)) {
     return 'php';
@@ -46,15 +46,15 @@ function walk(dir, out = []) {
 
 const skipped = (file) => /\/(vendor|node_modules)\//.test(file);
 
-/** Владельцы WP-CLI-команд дерева (JSON): класс → список методов или `*`; без PHP — пусто. */
+/** Owners of the tree's WP-CLI commands (JSON): class → list of methods or `*`; empty without PHP. */
 function scanOwners(tree) {
   const r = spawnSync('php', [path.join(PHP_DIR, 'wp-cli-owners.php'), tree], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   return r.status === 0 ? r.stdout : '{}';
 }
 
 /**
- * Прогоняет текст через PHP-программу вырезания комментариев: единственный вход — вид, текст (stdin), путь автозагрузки
- * лексера JS (Peast) и владельцы WP-CLI-команд. Возвращает { code, out, err }.
+ * Passes text through the PHP comment-stripping program: the only inputs are the type, text (stdin), the autoloader path
+ * for the JS lexer (Peast), and WP-CLI command owners. Returns { code, out, err }.
  */
 function runProgram(kind, text, { autoload, owners }) {
   const r = spawnSync('php', ['-d', 'memory_limit=1G', path.join(PHP_DIR, 'comment-strip.php')], {
@@ -65,7 +65,7 @@ function runProgram(kind, text, { autoload, owners }) {
   return { code: r.status === null ? 1 : r.status, out: r.stdout, err: r.stderr ? r.stderr.toString() : '' };
 }
 
-/** Каталог → вырезание комментариев во всех файлах известных видов (кроме vendor и node_modules). */
+/** Directory → strip comments from every file of a known kind (except vendor and node_modules). */
 function stripTree(target, { autoload }) {
   const owners = scanOwners(target);
   for (const file of walk(target).filter((f) => !skipped(f))) {
@@ -96,10 +96,10 @@ function stripTree(target, { autoload }) {
 }
 
 /**
- * `strip-comments <каталог> [--autoload=<vendor/autoload.php>]` или `strip-comments --string <путь файла> [--autoload=…]
- * [--owners=<json>]` (текст со стандартного ввода, результат на стандартный вывод). Вырезает комментарии, кроме
- * служебных форм; сама программа — PHP-файл `php/comment-strip.php` (токенайзер PHP нужен именно PHP).
- * Выход: 0 — готово; 1 — сбой на файле; 2 — аргументы.
+ * `strip-comments <directory> [--autoload=<vendor/autoload.php>]` or `strip-comments --string <file path> [--autoload=…]
+ * [--owners=<json>]` (text from standard input, result on standard output). Strips comments except
+ * special forms; the program itself is the PHP file `php/comment-strip.php` (the PHP tokenizer requires PHP).
+ * Exit codes: 0 — success; 1 — file failure; 2 — arguments.
  */
 function run(argv, out, err) {
   const opts = argv.filter((a) => a.startsWith('--'));

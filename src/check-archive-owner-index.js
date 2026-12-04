@@ -4,16 +4,16 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { run: exec, which } = require('./lib/run');
 
-// Квалификатор между `Owned by` и номером в архивах не один (source issue / issue / new issue / без слова), `(live)` бывает и
-// `(live, open)`. Паттерн только на `source issue` дал бы неполный индекс и ложное «всё найдено».
+// The qualifier between `Owned by` and the number in archives is not unique (source issue / issue / new issue / no word), and
+// `(live)` can also be `(live, open)`. A pattern matching only `source issue` would produce an incomplete index and a false “all found”.
 const PATTERN = /Owned by (?:[A-Za-z][A-Za-z ]{0,30}?)?(?:([A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)#|#)([0-9]+) \(live\b/g;
 
-const USAGE = `check-archive-owner-index --repos <путь>[,<путь>...] [--default-owner-repo <владелец/репо>] [--no-github] [--quiet]
-  --repos                 каталоги репозиториев; у каждого должен быть spec/_done/ (обязателен)
-  --default-owner-repo    репозиторий для ссылок вида «#N» без владельца
-  --no-github             состояния не запрашивать: только индекс (offline)
-  --quiet                 печатать только нарушения и итог
-Выход: 0 — все заявленные живыми владельцы открыты (или --no-github); 1 — архивные остатки под закрытыми владельцами; 2 — ошибка входа.
+const USAGE = `check-archive-owner-index --repos <path>[,<path>...] [--default-owner-repo <owner/repo>] [--no-github] [--quiet]
+  --repos                 repository directories; each must contain spec/_done/ (required)
+  --default-owner-repo    repository for references of the form “#N” without an owner
+  --no-github             do not request states: index only (offline)
+  --quiet                 print only violations and the summary
+Exit: 0 — all owners declared live are open (or --no-github); 1 — archive remnants under closed owners; 2 — input error.
 `;
 
 class InputError extends Error {}
@@ -48,25 +48,25 @@ function listFiles(dir, prefix, found) {
       listFiles(abs, rel, found);
       continue;
     }
-    // Как `Path.rglob`: в каталог по символической ссылке не входить, а ссылку на файл читать как файл.
+    // Like `Path.rglob`: do not enter a directory through a symlink, but read a symlink to a file as a file.
     try {
       if (fs.statSync(abs).isFile()) {
         found.push(rel);
       }
     } catch {
-      /* битая ссылка */
+      /* broken symlink */
     }
   }
 }
 
-/** [{ ownerRepo, number, label, where }] по `spec/_done/` репозитория; скрытые каталоги и файлы пропускаются. */
+/** [{ ownerRepo, number, label, where }] from the repository's `spec/_done/`; hidden directories and files are skipped. */
 function scanRepo(repoPath, defaultOwner) {
   if (!fs.existsSync(repoPath) || !fs.statSync(repoPath).isDirectory()) {
-    throw new InputError(`каталог репозитория не найден: ${repoPath}`);
+    throw new InputError(`repository directory not found: ${repoPath}`);
   }
   const doneDir = path.join(repoPath, 'spec', '_done');
   if (!fs.existsSync(doneDir) || !fs.statSync(doneDir).isDirectory()) {
-    throw new InputError(`нет spec/_done/ в репозитории: ${repoPath}`);
+    throw new InputError(`spec/_done/ missing in repository: ${repoPath}`);
   }
   const label = path.basename(path.resolve(repoPath));
   const files = [];
@@ -84,7 +84,7 @@ function scanRepo(repoPath, defaultOwner) {
       for (const match of line.matchAll(PATTERN)) {
         const ownerRepo = match[1] || defaultOwner;
         if (!ownerRepo) {
-          throw new InputError(`ссылка #${match[2]} без владельца (${rel}:${index + 1}), а --default-owner-repo не задан`);
+          throw new InputError(`reference #${match[2]} has no owner (${rel}:${index + 1}), and --default-owner-repo is not set`);
         }
         found.push({ ownerRepo, number: match[2], label, where: `${rel}:${index + 1}` });
       }
@@ -93,7 +93,7 @@ function scanRepo(repoPath, defaultOwner) {
   return found;
 }
 
-/** Map «владелец/репо#N» → STATE: один GraphQL-запрос на репозиторий (rate limit общий на аккаунт). */
+/** Map “owner/repo#N” → STATE: one GraphQL request per repository (rate limit is shared across the account). */
 function fetchStates(owners) {
   const states = new Map();
   for (const orepo of [...new Set(owners.map((o) => o.ownerRepo))].sort()) {
@@ -102,13 +102,13 @@ function fetchStates(owners) {
     const query = `query{repository(owner:"${ghOwner}",name:"${ghName}"){` + numbers.map((n) => ` i${n}:issue(number:${n}){number state}`).join('') + '}}';
     const done = exec('gh', ['api', 'graphql', '-f', `query=${query}`]);
     if (done.code !== 0) {
-      throw new InputError(`запрос состояний не удался для ${orepo}: ${done.output}`);
+      throw new InputError(`state request failed for ${orepo}: ${done.output}`);
     }
     let parsed;
     try {
       parsed = JSON.parse(done.output);
     } catch (e) {
-      throw new InputError(`ответ gh не разобран: ${e.message}`);
+      throw new InputError(`could not parse gh response: ${e.message}`);
     }
     const repository = (parsed.data && parsed.data.repository) || {};
     for (const value of Object.values(repository)) {
@@ -121,9 +121,9 @@ function fetchStates(owners) {
 }
 
 /**
- * `check-archive-owner-index --repos <путь>[,...]` (замена `check-archive-owner-index.py`): обратный индекс «архив → владелец
- * живого остатка». Архивный пакет неизменяем, поэтому запись `Owned by … #N (live)` в `spec/_done/` не обновляется, когда
- * issue #N закрывают; команда находит такие записи и спрашивает у GitHub, какие заявленные владельцы уже закрыты.
+ * `check-archive-owner-index --repos <path>[,...]` (replacement for `check-archive-owner-index.py`): reverse index “archive → owner
+ * of a live remnant”. The archive package is immutable, so an `Owned by … #N (live)` entry in `spec/_done/` is not updated when
+ * issue #N is closed; the command finds such entries and asks GitHub which declared owners are already closed.
  */
 function run(argv, out, err) {
   const args = [...argv];
@@ -135,7 +135,7 @@ function run(argv, out, err) {
     const flag = args.shift();
     if (flag === '--repos' || flag === '--default-owner-repo') {
       if (args.length === 0) {
-        err.write(`✗ ${flag} требует значение\n`);
+        err.write(`✗ ${flag} requires a value\n`);
         return 2;
       }
       const value = args.shift();
@@ -152,16 +152,16 @@ function run(argv, out, err) {
       out.write(USAGE);
       return 0;
     } else {
-      err.write(`✗ неизвестный аргумент: ${flag}\n`);
+      err.write(`✗ unknown argument: ${flag}\n`);
       return 2;
     }
   }
   if (repos === '') {
-    err.write('✗ --repos обязателен\n' + USAGE);
+    err.write('✗ --repos is required\n' + USAGE);
     return 2;
   }
   if (useGithub && (which('gh') === null || exec('gh', ['--version']).code !== 0)) {
-    err.write('✗ gh (GitHub CLI) требуется для проверки состояний; используй --no-github\n');
+    err.write('✗ gh (GitHub CLI) is required to check states; use --no-github\n');
     return 2;
   }
   let index = [];
@@ -179,14 +179,14 @@ function run(argv, out, err) {
     throw e;
   }
   if (scanned === 0) {
-    err.write('✗ не просканировано ни одного репозитория (--repos пуст?)\n');
+    err.write('✗ no repositories scanned (--repos empty?)\n');
     return 2;
   }
   if (!quiet) {
-    out.write(`обратный индекс архивов: ${index.length} ссылок, репозиториев просканировано: ${scanned}\n`);
+    out.write(`archive reverse index: ${index.length} references, repositories scanned: ${scanned}\n`);
   }
   if (index.length === 0) {
-    out.write('обратный индекс OK — архивных ссылок на живого владельца не найдено\n');
+    out.write('archive reverse index OK — no references to a live owner found\n');
     return 0;
   }
   const seen = new Map();
@@ -196,7 +196,7 @@ function run(argv, out, err) {
   const owners = [...seen.values()].sort((a, b) => (a.ownerRepo === b.ownerRepo ? (a.number < b.number ? -1 : a.number > b.number ? 1 : 0) : a.ownerRepo < b.ownerRepo ? -1 : 1));
   const refsOf = (o) => index.filter((i) => i.ownerRepo === o.ownerRepo && i.number === o.number);
   if (!quiet) {
-    out.write(`уникальных заявленных владельцев: ${owners.length}\n`);
+    out.write(`unique declared owners: ${owners.length}\n`);
   }
   if (!useGithub) {
     if (!quiet) {
@@ -204,7 +204,7 @@ function run(argv, out, err) {
         out.write(`  ${o.ownerRepo}#${o.number}  state=unknown(--no-github)  refs=${refsOf(o).length}\n`);
       }
     }
-    out.write('обратный индекс собран (--no-github): состояния владельцев не проверялись\n');
+    out.write('reverse index built (--no-github): owner states were not checked\n');
     return 0;
   }
   let states;
@@ -223,7 +223,7 @@ function run(argv, out, err) {
   for (const s of ordered) {
     const refs = refsOf(s);
     if (s.state === 'CLOSED') {
-      violations.push(`${s.ownerRepo}#${s.number} CLOSED, архивных ссылок: ${refs.length}`);
+      violations.push(`${s.ownerRepo}#${s.number} CLOSED, archive references: ${refs.length}`);
       refs.forEach((r) => violations.push(`    ${r.label}/${r.where}`));
       violatingRefs += refs.length;
     } else if (!quiet) {
@@ -231,17 +231,17 @@ function run(argv, out, err) {
     }
   }
   if (violations.length > 0) {
-    err.write(`✗ архивные остатки под ЗАКРЫТЫМИ владельцами (${violatingRefs} ссылок):\n${violations.join('\n')}\n`);
+    err.write(`✗ archive remnants under CLOSED owners (${violatingRefs} references):\n${violations.join('\n')}\n`);
     err.write(
-      '\nARCHIVE OWNER INDEX FAILED — закрытый issue заявлен живым владельцем остатка.\n' +
-        'Архив неизменяем: правка spec/_done/ запрещена. По каждой ссылке реши:\n' +
-        '  остаток жив  → маршрут в открытый владелец или новый issue (вне архива);\n' +
-        '  доставлено   → зафиксируй пакет-доставщик в отчёте проверяющего пакета;\n' +
-        '  остаток мёртв → зафиксируй основание там же.\n'
+      '\nARCHIVE OWNER INDEX FAILED — a closed issue is declared as the live owner of a remnant.\n' +
+        'The archive is immutable: editing spec/_done/ is forbidden. For each reference, decide:\n' +
+        '  remnant live  → route to an open owner or a new issue (outside the archive);\n' +
+        '  delivered     → record the delivering package in the checking package report;\n' +
+        '  remnant dead  → record the rationale there as well.\n'
     );
     return 1;
   }
-  out.write(`обратный индекс OK — все ${owners.length} заявленных владельцев открыты (${index.length} ссылок)\n`);
+  out.write(`archive reverse index OK — all ${owners.length} declared owners are open (${index.length} references)\n`);
   return 0;
 }
 
