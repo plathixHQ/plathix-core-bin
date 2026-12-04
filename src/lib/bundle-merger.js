@@ -8,8 +8,8 @@ const startsWithAny = (text, prefixes) => prefixes.some((p) => text.startsWith(p
 const byBytes = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b));
 
 /**
- * JSON с ключами объектов в порядке байтов (как `sort_keys=True`, `ensure_ascii=False`, компактные разделители).
- * Строка собирается вручную: у объекта JS целочисленные ключи всегда идут первыми, и порядок строк был бы другим.
+ * JSON with object keys in byte order (like `sort_keys=True`, `ensure_ascii=False`, compact separators).
+ * The string is built by hand: a JS object always orders integer keys first, which would change the line order.
  */
 function encode(value) {
   if (Array.isArray(value)) {
@@ -22,9 +22,9 @@ function encode(value) {
 }
 
 /**
- * Сливает JSON-переводы по исходникам в JSON на каждый бандл (имя файла — md5 пути бандла), как их ищет
- * `wp_set_script_translations`. Исходный JSON, вошедший в бандл, удаляется; JSON, не покрытый `bundle_map`, — ошибка.
- * Возвращает `{ ok, log, errors }`.
+ * Merges per-source JSON translations into one JSON per bundle (filename = md5 of the bundle path), the way
+ * `wp_set_script_translations` looks them up. The source JSON that goes into a bundle is removed; a source JSON
+ * not covered by `bundle_map` is an error. Returns `{ ok, log, errors }`.
  */
 function mergeBundles(dir, domain, bundleMap) {
   const log = [];

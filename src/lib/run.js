@@ -4,7 +4,7 @@ const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
-/** Запуск внешней программы: единственное место, где скрипты пакета вызывают процессы. Вывод — stdout, затем stderr. */
+/** Runs an external program: the only place where package scripts spawn processes. Output is stdout, then stderr. */
 function run(command, args, { cwd, env } = {}) {
   const r = spawnSync(command, args, {
     cwd,
@@ -18,7 +18,7 @@ function run(command, args, { cwd, env } = {}) {
   return { code: r.status === null ? 1 : r.status, output: (r.stdout || '') + (r.stderr || '') };
 }
 
-/** Путь исполняемого файла из PATH или null — вместо `command -v`. */
+/** Returns the executable path from PATH or null—instead of `command -v`. */
 function which(name) {
   for (const dir of (process.env.PATH || '').split(':')) {
     if (!dir) {
@@ -31,7 +31,7 @@ function which(name) {
         return file;
       }
     } catch {
-      /* не подходит */
+      /* not a match */
     }
   }
   return null;

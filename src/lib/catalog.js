@@ -6,12 +6,12 @@ const path = require('node:path');
 const { run, which } = require('./run');
 
 /**
- * Каталог переводов `.po` через утилиты gettext: слияние с шаблоном `.pot` и канонический вид файла.
- * Утилиты внешние (msgmerge, msgattrib); правила канона — здесь, один раз.
+ * `.po` translation catalog via gettext utilities: merging with the `.pot` template and the canonical file form.
+ * The utilities are external (msgmerge, msgattrib); the canon rules live here, once.
  */
 const missingTools = () => ['msgattrib', 'msgmerge', 'msgcat'].filter((tool) => which(tool) === null);
 
-/** Шаблон: дата создания обнуляется, иначе каждый запуск меняет файл. */
+/** Template: the creation date is cleared, otherwise every run changes the file. */
 function normalizePot(pot) {
   const text = fs.readFileSync(pot, 'utf8');
   fs.writeFileSync(pot, text.replace(/^"POT-Creation-Date:[^\\\n]*\\n"$/gm, '"POT-Creation-Date: \\n"'));
@@ -21,7 +21,7 @@ const tempFile = (prefix) => path.join(fs.mkdtempSync(path.join(os.tmpdir(), pre
 
 const dropTemp = (file) => fs.rmSync(path.dirname(file), { recursive: true, force: true });
 
-/** Каталог, слитый с шаблоном: новые строки добавлены пустыми, исчезнувшие из кода удалены, нечёткого подбора нет. */
+/** Catalog merged with the template: new strings are added empty, strings gone from the code are removed, no fuzzy matching. */
 function merge(catalog, pot, out) {
   const tmp = tempFile('plx-merge-');
   try {
@@ -37,8 +37,8 @@ function merge(catalog, pot, out) {
 }
 
 /**
- * Канонический вид: без устаревших записей, ссылок на места и переносов, записи отсортированы; из комментариев
- * остаётся только флаг `fuzzy`; даты создания и правки обнулены.
+ * Canonical form: without obsolete entries, location references, or line wrapping; entries are sorted; only the
+ * `fuzzy` flag remains from comments; creation and revision dates are cleared.
  */
 function canonicalize(input, out) {
   const tmp = tempFile('plx-canon-');

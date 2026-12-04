@@ -4,7 +4,9 @@
   "description": "Plathix build and release tooling shared by the Free and PRO repositories (dev dependency, never shipped in a plugin ZIP).",
   "private": true,
   "license": "GPL-2.0-or-later",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "bin": {
     "bump-version": "bin/bump-version.js",
     "build-i18n": "bin/build-i18n.js",
@@ -20,7 +22,20 @@
     "build-zip": "bin/build-zip.js",
     "publish-snapshot": "bin/publish-snapshot.js",
     "deploy-stand": "bin/deploy-stand.js",
-    "deploy-instance": "bin/deploy-instance.js"
+    "deploy-instance": "bin/deploy-instance.js",
+    "style-zone": "bin/style-zone.js",
+    "lint-css": "bin/lint-css.js",
+    "check-css-class-orphans": "bin/check-css-class-orphans.js",
+    "check-admin-ui-markup-ownership": "bin/check-admin-ui-markup-ownership.js",
+    "check-css-contrast-debt": "bin/check-css-contrast-debt.js",
+    "check-css-contrast-manifest": "bin/check-css-contrast-manifest.js",
+    "check-e2e-skipped-count": "bin/check-e2e-skipped-count.js",
+    "check-js-coverage": "bin/check-js-coverage.js",
+    "wcag-contrast-scan": "bin/wcag-contrast-scan.js"
   },
-  "files": ["bin", "src", "php"]
+  "files": [
+    "bin",
+    "src",
+    "php"
+  ]
 }
