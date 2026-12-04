@@ -7,7 +7,7 @@ const { spawnSync } = require('node:child_process');
 const { detect } = require('./lib/plugin-context');
 const { run: exec } = require('./lib/run');
 
-/** Каталог срезов node_modules: явный `CI_NODE_MODULES_SLICE_DIR`, иначе в CI — рядом с рабочими каталогами раннера. */
+/** node_modules slice directory: explicit `CI_NODE_MODULES_SLICE_DIR`, otherwise in CI — next to the runner's work directories. */
 function sliceBaseDir(cwd, err) {
   if (process.env.CI_NODE_MODULES_SLICE_DIR) {
     return process.env.CI_NODE_MODULES_SLICE_DIR;
@@ -32,10 +32,10 @@ function sliceBaseDir(cwd, err) {
 }
 
 /**
- * `ci-node-modules-sync`: в джобе CI подтягивает node_modules из общего среза по хэшу lock-файла (жёсткие ссылки,
- * `cp -al`), иначе откатывается на `pnpm install --frozen-lockfile`. Файл блокировки — `CI_NODE_MODULES_LOCKFILE`
- * (`pnpm-lock.yaml`). Выход: 0 — готово; код pnpm — откат не удался; 2 — нет lock-файла, каталог срезов нечитаем
- * или не определён.
+ * `ci-node-modules-sync`: in a CI job, pulls node_modules from a shared slice by the lockfile hash (hard links,
+ * `cp -al`), otherwise falls back to `pnpm install --frozen-lockfile`. Lockfile — `CI_NODE_MODULES_LOCKFILE`
+ * (`pnpm-lock.yaml`). Exit: 0 — done; pnpm's code — fallback failed; 2 — no lockfile, slice directory is unreadable,
+ * or is not defined.
  */
 function run(_argv, out, err) {
   const cwd = process.cwd();

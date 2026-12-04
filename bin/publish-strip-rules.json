@@ -1,0 +1,6 @@
+{
+  "marker": "PLX-[A-Z0-9]+(-[A-Za-z0-9]+)*|DEBT-[0-9]+|CTAN-[A-Z0-9]+|MSC-[0-9]+|CEC-[0-9]+|WIPE-[0-9]+|BOUNDDTO-[0-9]+|(?i:issue\\s*#[0-9]+|skeptic record|open-questions|root cause|non-goals|spec\\s*§|spec\\s*ref|spec\\s*sec|confirmed on a live stand)",
+  "wrapper": "@internal-ref\\([^()]*\\)[:,;]?[ \\t]?",
+  "anchor": "[;)]",
+  "collapse_joint": true
+}

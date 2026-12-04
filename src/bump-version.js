@@ -8,13 +8,13 @@ const VERSION = '[0-9]+\\.[0-9]+\\.[0-9]+';
 
 const isValidVersion = (version) => new RegExp(`^${VERSION}$`).test(version);
 
-/** Текущая версия — первое `Version: X.Y.Z` главного файла; null, если заголовка нет. */
+/** Current version — the first `Version: X.Y.Z` in the main file; null if the header is missing. */
 function currentVersion(mainFile) {
   const m = new RegExp(`Version:[ \\t]*(${VERSION})`).exec(mainFile);
   return m ? m[1] : null;
 }
 
-/** Замена с проверкой: шаблон не нашёл места — версия не сменилась бы, а скрипт сказал бы «обновлено». */
+/** Replacement with validation: if the pattern finds no match, the version would remain unchanged while the script would report "updated". */
 function replace(pattern, text, replacement, what) {
   let count = 0;
   const result = text.replace(pattern, (...m) => {
@@ -22,35 +22,35 @@ function replace(pattern, text, replacement, what) {
     return replacement(m);
   });
   if (count === 0) {
-    throw new Error(`не найдено место замены версии: ${what}`);
+    throw new Error(`version replacement target not found: ${what}`);
   }
   return result;
 }
 
 const mainFileText = (text, version) =>
-  replace(new RegExp(`^(.*\\*[ \\t]*Version:[ \\t]*)${VERSION}`, 'gm'), text, (m) => m[1] + version, 'заголовок `Version:`');
+  replace(new RegExp(`^(.*\\*[ \\t]*Version:[ \\t]*)${VERSION}`, 'gm'), text, (m) => m[1] + version, '`Version:` header');
 
 const bootstrapText = (text, constant, version) =>
   replace(
     new RegExp(`(define\\(\\s*'${constant}',\\s*')${VERSION}(')`, 'g'),
     text,
     (m) => m[1] + version + m[2],
-    `константа ${constant}`,
+    `constant ${constant}`,
   );
 
 const readmeText = (text, version) =>
   replace(new RegExp(`(Stable tag:[ \\t]*)${VERSION}`, 'g'), text, (m) => m[1] + version, '`Stable tag:`');
 
 /**
- * `bump-version <корень> X.Y.Z [--profile=<каталог>]`. Профиль продукта берётся из корня или из указанного каталога
- * (так версия проставляется в stage сборки, где нет `bin/`). Выход: 0 — версия сменена во всех местах; 2 — честно выполнить нельзя
- * (формат версии, нет файла, нет места замены); при отказе ни один файл не изменён.
+ * `bump-version <root> X.Y.Z [--profile=<directory>]`. The product profile is taken from the root or the specified directory
+ * (this allows the version to be set in a build stage that has no `bin/`). Exit: 0 — the version was changed everywhere; 2 — execution cannot be completed safely
+ * (invalid version format, missing file, or no replacement target); if it fails, no files are changed.
  */
 function run(args, out, err) {
   const profileArg = args.find((a) => a.startsWith('--profile='));
   const rest = args.filter((a) => a !== profileArg);
   if (rest.length !== 2) {
-    err.write('Usage: bump-version <корень репозитория> X.Y.Z [--profile=<каталог профиля>]\n');
+    err.write('Usage: bump-version <repository root> X.Y.Z [--profile=<profile directory>]\n');
     return 2;
   }
   const [root, version] = rest;

@@ -20,7 +20,7 @@ const path = require('path');
 
 const ROOT_DIR = process.env.PLATHIX_PRODUCT_ROOT ? path.resolve(process.env.PLATHIX_PRODUCT_ROOT) : process.cwd();
 const MANIFEST_PATH = path.join(ROOT_DIR, 'bin', 'css-contrast-manifest.json');
-// Словарь токенов — данные манифеста (`dictionary`, путь от корня продукта); по умолчанию resources/css/plathix.css.
+// Token dictionary — manifest data (`dictionary`, path from the product root); defaults to resources/css/plathix.css.
 const manifestDictionary = (() => { try { return JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8')).dictionary; } catch { return undefined; } })();
 const SHARED_DICTIONARY = path.join(ROOT_DIR, manifestDictionary || path.join('resources', 'css', 'plathix.css'));
 

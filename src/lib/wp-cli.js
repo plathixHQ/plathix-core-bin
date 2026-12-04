@@ -14,10 +14,10 @@ const isExecutable = (file) => {
 };
 
 /**
- * Какой WP-CLI запускать для репозитория `root`: `vendor/bin/wp` (закреплён composer), иначе локальный phar
- * `.local-tools/wp-cli/wp-cli.phar`, иначе системный `wp` (с предупреждением: версии i18n-command не закреплены).
- * Явный `WP_CLI_BIN` перекрывает выбор. Возвращает `{ command, prefix, env, warning }` или null, если WP-CLI нет;
- * запуск — `command` с аргументами `[...prefix, ...args]`.
+ * Which WP-CLI to run for the `root` repository: `vendor/bin/wp` (pinned by composer), otherwise the local phar
+ * `.local-tools/wp-cli/wp-cli.phar`, otherwise the system `wp` (with a warning: i18n-command versions are not pinned).
+ * An explicit `WP_CLI_BIN` overrides the selection. Returns `{ command, prefix, env, warning }` or null if WP-CLI is unavailable;
+ * invocation is `command` with arguments `[...prefix, ...args]`.
  */
 function resolve(root) {
   const explicit = process.env.WP_CLI_BIN;

@@ -5,25 +5,27 @@ const { detect } = require('./lib/plugin-context');
 const { requireDelivered, installViaWpCli } = require('./lib/deploy');
 
 /**
- * `deploy-stand <корень репозитория> <zip>`: ставит собранный ZIP на тестовый стенд (WordPress в docker-контейнере на
- * удалённой машине) и доказывает, что встал именно он.
+ * `deploy-stand <repository root> <zip>`: installs the built ZIP on the test stand (WordPress in a Docker container on a
+ * remote machine) and proves that it is the one that was installed.
  *
- * Адрес стенда — данные вызывающего, не пакета: `PLATHIX_STAND_SSH` (`пользователь@хост`), `PLATHIX_STAND_PLUGIN_ROOT`
- * (каталог плагинов на машине, смонтированный в контейнер как `/var/www/html/wp-content/plugins`), `PLATHIX_STAND_CONTAINER`.
- * Ставится только то, что доставила сборка (файл внутри `<корень>/builds/`); иное — явным `PLX_DEPLOY_UNDELIVERED_OK=1`.
- * `PLATHIX_STAND_ACTIVATE_AFTER_DEPLOY=0` — не активировать после установки.
- * Выход: 0 — стоит этот ZIP; 1 — нет; 2 — не запускался.
+ * The test stand address is provided by the caller, not the package: `PLATHIX_STAND_SSH` (`user@host`),
+ * `PLATHIX_STAND_PLUGIN_ROOT` (the plugin directory on the machine, mounted in the container as
+ * `/var/www/html/wp-content/plugins`), `PLATHIX_STAND_CONTAINER`.
+ * Only what the build delivered is installed (a file inside `<repository root>/builds/`); anything else requires the
+ * explicit `PLX_DEPLOY_UNDELIVERED_OK=1`.
+ * `PLATHIX_STAND_ACTIVATE_AFTER_DEPLOY=0` — do not activate after installation.
+ * Exit: 0 — this ZIP is installed; 1 — it is not; 2 — it was not run.
  */
 function main(args, out, err) {
   if (args.length !== 2) {
-    err.write('Usage: deploy-stand <корень репозитория> <zip>\n');
+    err.write('Usage: deploy-stand <repository root> <zip>\n');
     return 2;
   }
   const [root, zipArg] = args;
   const env = process.env;
   const missing = ['PLATHIX_STAND_SSH', 'PLATHIX_STAND_PLUGIN_ROOT', 'PLATHIX_STAND_CONTAINER'].filter((k) => !env[k]);
   if (missing.length > 0) {
-    err.write(`deploy-stand: не задан адрес стенда: ${missing.join(', ')}\n`);
+    err.write(`deploy-stand: test stand address is not set: ${missing.join(', ')}\n`);
     return 2;
   }
   let slug;

@@ -412,7 +412,7 @@ async function main() {
     try {
         // Lazy-required so --help/arg-validation work even without the Playwright browser
         // binary installed (NO_DEP axis, task 105).
-        // Playwright — зависимость продукта, ищется от его корня, не от пакета.
+        // Playwright — a product dependency, resolved from its root rather than the package.
         ({ chromium } = require('module').createRequire(path.join(process.env.PLATHIX_PRODUCT_ROOT || process.cwd(), 'package.json'))('@playwright/test'));
     } catch (err) {
         console.error('wcag-contrast-scan: FAIL — @playwright/test is not available (NO_DEP). ' +

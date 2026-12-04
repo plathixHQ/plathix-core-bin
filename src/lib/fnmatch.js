@@ -1,8 +1,8 @@
 'use strict';
 
 /**
- * Шаблон оболочки (`*`, `?`, `[набор]`, `[!набор]`) как регулярное выражение на весь текст. `*` совпадает и с `/`:
- * так работают и `fnmatch` Python, и `-path` команды `find`, по которым исходные правила сборки и написаны.
+ * A shell pattern (`*`, `?`, `[set]`, `[!set]`) as a regular expression matching the entire text. `*` also matches `/`:
+ * this is how Python's `fnmatch` and the `find` command's `-path` work, which the original build rules were based on.
  */
 function toRegExp(pattern) {
   let out = '';

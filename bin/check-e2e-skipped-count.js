@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 'use strict';
 
-// PLX-E2ESTRICT-1556 (issue #1556, acceptance item 5): CI-гейт на рост числа skipped
-// в e2e-отчёте — ловит класс "новый silent test.skip() молча проехал" целиком, не
-// требует Docker/стенда, не зависит от барьера #166. Структура JSON-отчёта (stats.skipped,
-// suites[].specs[].tests[].status) подтверждена живым прогоном Playwright 1.62.1 во время
-// паковки этого пакета, не взята из документации по памяти.
+// PLX-E2ESTRICT-1556 (issue #1556, acceptance item 5): CI gate against an increase in skipped
+// tests in the e2e report — catches the entire class of "a new silent test.skip() slipped through",
+// requires no Docker/test environment, and does not depend on barrier #166. The JSON report structure
+// (stats.skipped, suites[].specs[].tests[].status) was confirmed by a live Playwright 1.62.1 run while
+// packaging this package, rather than recalled from the documentation.
 
 const fs = require('fs');
 
