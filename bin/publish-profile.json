@@ -1,0 +1,50 @@
+{
+  "snapshot_paths": [
+    "bin",
+    "src",
+    "php",
+    "package.json",
+    "README.md",
+    "LICENSE",
+    ".gitignore"
+  ],
+  "never": {
+    "spec": "specifications, audits and process history",
+    ".github": "workflows of the private repository; the public CI is its own package",
+    ".claude": "AI tooling",
+    "AGENTS.md": "AI tooling",
+    "CLAUDE.md": "AI tooling"
+  },
+  "exclude_paths": [],
+  "as_is_globs": [
+    "*/__tests__/*",
+    "*/__mocks__/*",
+    "*.test.*",
+    "*.spec.*"
+  ],
+  "tests_dir": null,
+  "as_is_roots": [
+    "bin",
+    "src",
+    "php"
+  ],
+  "bin_roots": [],
+  "bin_never": [],
+  "generated": {},
+  "purge": [
+    "CLAUDE.md",
+    "AGENTS.md",
+    ".claudeignore",
+    ".claude",
+    ".mcp.json",
+    ".cursorrules",
+    ".cursor",
+    ".github/copilot-instructions.md"
+  ],
+  "sweep_keep": {},
+  "public_url": "https://github.com/plathixHQ/plathix-core-bin.git",
+  "committer": {
+    "name": "Plathix Publish Bot",
+    "email": "plathix-publish@local"
+  }
+}
