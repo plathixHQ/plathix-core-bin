@@ -1,6 +1,5 @@
 {
   "snapshot_paths": [
-    "bin",
     "src",
     "php",
     "package.json",
@@ -13,14 +12,10 @@
     ".github": "workflows of the private repository; the public CI is its own package",
     ".claude": "AI tooling",
     "AGENTS.md": "AI tooling",
-    "CLAUDE.md": "AI tooling"
+    "CLAUDE.md": "AI tooling",
+    "bin": "assembled separately: the published scripts named in package.json, plus the ones they pull in"
   },
-  "exclude_paths": [
-    "bin/publish-profile.json",
-    "bin/publish-sweep-rules.json",
-    "bin/publish-strip-rules.json",
-    "bin/publish-message-rules.json"
-  ],
+  "exclude_paths": [],
   "as_is_globs": [
     "*/__tests__/*",
     "*/__mocks__/*",
@@ -29,12 +24,16 @@
   ],
   "tests_dir": null,
   "as_is_roots": [
-    "bin",
     "src",
     "php"
   ],
   "bin_roots": [],
-  "bin_never": [],
+  "bin_never": [
+    "publish-profile.json",
+    "publish-sweep-rules.json",
+    "publish-strip-rules.json",
+    "publish-message-rules.json"
+  ],
   "generated": {},
   "purge": [
     "CLAUDE.md",
