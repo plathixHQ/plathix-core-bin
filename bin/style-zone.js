@@ -27,7 +27,7 @@
 const fs = require('fs');
 const path = require('path');
 
-// Корень продукта — рабочий каталог (команду зовут из корня: `pnpm exec style-zone`) или PLATHIX_PRODUCT_ROOT.
+// Product root — the working directory (the command is invoked from the root: `pnpm exec style-zone`) or PLATHIX_PRODUCT_ROOT.
 const ROOT_DIR = process.env.PLATHIX_PRODUCT_ROOT ? path.resolve(process.env.PLATHIX_PRODUCT_ROOT) : process.cwd();
 const SOURCE_EXTENSIONS = ['.js', '.jsx', '.mjs', '.cjs'];
 
@@ -208,7 +208,7 @@ function styleZone() {
 
 module.exports = { styleZone, listAllSourceStyles, ROOT_DIR };
 
-// CLI: `style-zone` — зона линта по строке на файл; `style-zone --all` — все исходные стили продукта.
+// CLI: `style-zone` — lint zone by line per file; `style-zone --all` — all source styles in the product.
 if (require.main === module) {
     (process.argv.includes('--all') ? listAllSourceStyles() : styleZone()).forEach((file) => console.log(file));
 }

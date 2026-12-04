@@ -5,11 +5,11 @@ const path = require('node:path');
 const { run: exec } = require('./lib/run');
 
 /**
- * `ci-wp-core-snapshot --ref <владелец/репозиторий[#тег]> --dest <каталог>`: общий read-only снимок ядра WordPress
- * между CI-раннерами одной машины. Есть снимок — копирует его (без обращения к git); нет — клонирует, публикует
- * атомарным переименованием и копирует. Если другой раннер опубликовал снимок раньше, берётся его снимок, а своя
- * сборка удаляется. База — `CI_WP_CORE_SNAPSHOT_BASE_DIR` (`/opt/wp-env-core-cache`).
- * Выход: 0 — готово; 1 — clone/fetch/checkout не удался; 2 — плохие аргументы.
+ * `ci-wp-core-snapshot --ref <owner/repository[#tag]> --dest <directory>`: shared read-only WordPress core snapshot
+ * between CI runners on the same machine. If a snapshot exists, copies it (without accessing git); otherwise clones,
+ * publishes by atomic rename, and copies it. If another runner published the snapshot first, uses its snapshot and
+ * deletes its own build. Base directory: `CI_WP_CORE_SNAPSHOT_BASE_DIR` (`/opt/wp-env-core-cache`).
+ * Exit: 0 — ready; 1 — clone/fetch/checkout failed; 2 — invalid arguments.
  */
 function run(argv, out, err) {
   let ref = '';

@@ -5,15 +5,15 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { matches } = require('./fnmatch');
 
-/** Тестовые файлы, которые не едут в поставку: каталоги `__tests__`, `__mocks__` и файлы `*.test.*`, `*.spec.*`. */
+/** Test files that are not shipped: `__tests__`, `__mocks__` directories and `*.test.*`, `*.spec.*` files. */
 const TEST_FILE_GLOBS = ['*/__tests__/*', '*/__mocks__/*', '*.test.*', '*.spec.*'];
 
-/** Каталоги модулей, где ресурсы лежат как исходники и в поставку не идут. */
+/** Module directories where resources are stored as source files and are not shipped. */
 const DEFAULT_SOURCE_ONLY_GLOBS = ['*/src/Modules/*/assets/*'];
 
 /**
- * Список отслеживаемых git файлов (`git ls-files -z`) корня `srcDir`. Без git или без файлов сборка невозможна:
- * иначе случайный файл молча уехал бы в поставку.
+ * List of tracked git files (`git ls-files -z`) in the `srcDir` root. Without git or without files, the build is impossible:
+ * otherwise an unintended file could silently make it into the shipment.
  */
 function trackedFiles(srcDir) {
   const r = spawnSync('git', ['ls-files', '-z'], { cwd: srcDir, maxBuffer: 256 * 1024 * 1024 });
@@ -23,7 +23,7 @@ function trackedFiles(srcDir) {
   return r.stdout.toString('utf8').split('\0').filter(Boolean);
 }
 
-/** Путь исключён, если шаблон совпал с первой частью, именем файла или всем путём (как `fnmatch` в оригинале). */
+/** A path is excluded if the pattern matches the first part, the file name, or the full path (like `fnmatch` in the original). */
 function isExcluded(file, patterns) {
   const head = file.split('/', 1)[0];
   const name = file.slice(file.lastIndexOf('/') + 1);
@@ -57,8 +57,8 @@ function listAll(dir, base = dir) {
 }
 
 /**
- * Копирует в `destDir` отслеживаемые файлы `srcDir`, кроме исключённых. В режиме `delete` всё, чего нет в списке, из
- * `destDir` удаляется (зеркало). Возвращает копированные пути.
+ * Copies tracked files from `srcDir` to `destDir`, excluding the excluded ones. In `delete` mode, everything not in the list
+ * is removed from `destDir` (mirror). Returns the copied paths.
  */
 function stageTrackedTree(srcDir, destDir, { deleteMode = false, excludes = [] } = {}) {
   const kept = trackedFiles(srcDir).filter((f) => !isExcluded(f, excludes));
@@ -98,7 +98,7 @@ function pruneEmptyDirs(dir, isRoot = true) {
 
 const fullPath = (target, rel) => `${target}/${rel}`;
 
-/** Удаляет файлы по шаблонам `-path`/`-name`; пустые каталоги из `dirNames` убираются. Остаток — ошибка. */
+/** Removes files matching `-path`/`-name` patterns; empty directories from `dirNames` are removed. Any remainder is an error. */
 function removeFiles(target, { pathGlobs, nameGlobs, dirNames, label }) {
   if (!fs.existsSync(target) || !fs.statSync(target).isDirectory()) {
     throw new Error(`BUILD BLOCKED: ${label}: ${target} is not a directory.`);

@@ -5,7 +5,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { detect } = require('./lib/plugin-context');
 
-/** Самое позднее время изменения среди файлов с нужными расширениями в каталогах; 0 — файлов нет. */
+/** Latest modification time among files with the required extensions in the directories; 0 — no files. */
 function newest(root, dirs, extensions) {
   let latest = 0;
   const walk = (dir) => {
@@ -28,7 +28,7 @@ function newest(root, dirs, extensions) {
   return latest;
 }
 
-/** Файлы под каталогом (рекурсивно), любого типа — как поиск по тексту. */
+/** Files under the directory (recursively), of any type — like a text search. */
 function files(dir) {
   const out = [];
   const walk = (d) => {
@@ -57,11 +57,11 @@ const step = (command, args, cwd) => {
 };
 
 /**
- * `build-assets [<корень>]`: пересобирает `assets/js` и `assets/css` из `resources/` (webpack через wp-scripts).
- * Пропускает сборку, если `assets/` не старше `resources/` (`PLX_ASSETS_FORCE_BUILD=1` — принудительно). Перед сборкой
- * ставит зависимости (если `node_modules` не ссылка) и выполняет проверки профиля продукта (`pre_build_checks`);
- * CSS из `resources/css`, не попавший в сборку и не подключённый из JS, копируется как есть.
- * Выход: 0 — готово; код упавшего шага; 2 — нет профиля.
+ * `build-assets [<root>]`: rebuilds `assets/js` and `assets/css` from `resources/` (webpack via wp-scripts).
+ * Skips the build if `assets/` is not older than `resources/` (`PLX_ASSETS_FORCE_BUILD=1` — force it). Before the build,
+ * installs dependencies (if `node_modules` is not a symlink) and runs the product profile checks (`pre_build_checks`);
+ * CSS from `resources/css` that is not included in the build and is not imported from JS is copied as is.
+ * Output: 0 — ready; the failed step's code; 2 — no profile.
  */
 function run(argv, out, err) {
   const root = path.resolve(argv[0] || process.cwd());

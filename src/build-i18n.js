@@ -32,7 +32,7 @@ function loadConfig(root) {
   };
 }
 
-/** Проверка инструментов до работы; возвращает текст отказа или null. */
+/** Check tools before starting; returns a refusal message or null. */
 function prerequisites(root, wp) {
   if (wp === null) {
     return 'WP-CLI is required to build translations. Missing: vendor/bin/wp, .local-tools/wp-cli/wp-cli.phar, or a system wp (or set WP_CLI_BIN).\nInstall WP-CLI with the i18n-command package.';
@@ -177,14 +177,14 @@ function build(root, cfg, wp, dir, out, err) {
 }
 
 /**
- * `build-i18n <корень репозитория> [--update-catalog|--check|--out=<каталог>]`.
- * Выход: 0 — готово; 1 — каталог не совпадает с генератором / в git файл вне канона / сбой сборки;
- * 2 — честно выполнить нельзя (аргументы, нет конфига, нет WP-CLI или gettext).
+ * `build-i18n <repository root> [--update-catalog|--check|--out=<directory>]`.
+ * Exit: 0 — ready; 1 — catalog does not match the generator / a non-canonical file is in git / build failure;
+ * 2 — cannot proceed reliably (invalid arguments, missing config, WP-CLI, or gettext).
  */
 function run(args, out, err) {
   const [rootArg, ...rest] = args;
   if (rootArg === undefined) {
-    err.write('Usage: build-i18n <корень репозитория> [--update-catalog|--check|--out=<каталог>]\n');
+    err.write('Usage: build-i18n <repository root> [--update-catalog|--check|--out=<directory>]\n');
     return 2;
   }
   const root = path.resolve(rootArg);
@@ -212,8 +212,8 @@ function run(args, out, err) {
     err.write(`i18n config is invalid or missing: ${root}/bin/build-i18n.config.json\n`);
     return 2;
   }
-  // `wp_cli_local` в конфиге — путь к скрипту запуска WP-CLI; корень его репозитория (каталог над `bin/`) и есть
-  // место, где искать WP-CLI (у PRO — соседний Free). Нет ключа — WP-CLI ищется в самом репозитории.
+  // `wp_cli_local` in the config is the path to the WP-CLI launcher script; the root of its repository (the directory above `bin/`) is where
+  // WP-CLI is searched for (for PRO, this is the neighboring Free repository). Without the key, WP-CLI is searched for in the repository itself.
   const wp = resolveWpCli(cfg.wpCliLocal === null ? root : path.resolve(root, path.dirname(path.dirname(cfg.wpCliLocal))));
   if (wp !== null && wp.warning) {
     err.write(`${wp.warning}\n`);

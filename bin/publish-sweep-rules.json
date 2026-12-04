@@ -1,0 +1,73 @@
+{
+  "globs": {
+    "common": [
+      "!**/node_modules/**",
+      "!**/*.map"
+    ]
+  },
+  "classes": [
+    {
+      "message": "internal process metadata found in staged files",
+      "pattern": "PLX-[A-Z0-9]+(-[A-Za-z0-9]+)*|DEBT-[0-9]+|issue #[0-9]+|Skeptic Record|open-questions|root cause|non-goals|@internal-ref\\(",
+      "globs": [
+        "@common"
+      ]
+    },
+    {
+      "message": "Cyrillic in a shipped bin/ script",
+      "pattern": "\\p{Cyrillic}",
+      "pcre2": true,
+      "hidden": true,
+      "no_ignore": true,
+      "globs": [
+        "**/{root}/bin/**"
+      ],
+      "opt_out": false
+    },
+    {
+      "message": "Cyrillic in the staged tree — the public repository must carry none",
+      "pattern": "\\p{Cyrillic}",
+      "pcre2": true,
+      "globs": [
+        "@common"
+      ],
+      "limit": 20
+    },
+    {
+      "message": "internal IP address found in the staged artifact",
+      "pattern": "(?<![0-9.])(?:10(?:\\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}|127(?:\\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}|192\\.168(?:\\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){2}|172\\.(?:1[6-9]|2[0-9]|3[01])(?:\\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){2})(?![0-9])",
+      "pcre2": true,
+      "globs": [
+        "@common"
+      ],
+      "opt_out": false
+    },
+    {
+      "message": "AI-tooling content sweep found matches",
+      "pattern": "claude|anthropic|chatgpt|copilot|codex(?!\\.wordpress\\.org)|\\bgpt\\b",
+      "ignore_case": true,
+      "globs": [
+        "@common"
+      ],
+      "pcre2": true,
+      "limit": 20
+    },
+    {
+      "message": "internal references in the staged tree",
+      "pattern": "@internal-ref\\(|issue #[0-9]+|PLX-[A-Z0-9]+-[A-Za-z]",
+      "globs": [
+        "@common"
+      ],
+      "limit": 20
+    },
+    {
+      "message": "sweep:keep markers left in the staged tree",
+      "pattern": "#\\s*sweep:keep\\s*$",
+      "globs": [
+        "@common"
+      ],
+      "opt_out": false,
+      "limit": 20
+    }
+  ]
+}
