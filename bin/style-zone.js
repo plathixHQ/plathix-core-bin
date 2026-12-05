@@ -139,7 +139,8 @@ function listPhpFiles(dirPath) {
 }
 
 /**
- * Source 2: `wp_enqueue_style`/`wp_register_style` with a build URL.
+ * Source 2: `wp_enqueue_style`/`wp_register_style` (or the WordPress-layer wrapper
+ * `WpAssets::enqueueStyle`/`WpAssets::registerStyle`, [internal]) with a build URL.
  *
  * PHP enqueues the built file (`PLATHIX_ASSETS_URL . 'css/plathix.css'`) while the source
  * is what must be linted — the mapping `assets/css/<name>.css` -> `resources/css/<name>.css`
@@ -159,7 +160,15 @@ function collectFromPhpEnqueue() {
     // which `[^)]` stops at before ever reaching the css path string. Confirmed live: a
     // sibling-repository file (license.css) registered only through that exact call shape was
     // silently missing from the lint-zone coverage before this fix.
-    const pattern = /(?:wp_enqueue_style|wp_register_style)\s*\(.*?['"](?:assets\/)?css\/([a-z0-9-]+\.css)['"]/gs;
+    //
+    // `WpAssets::enqueueStyle`/`WpAssets::registerStyle` ([internal], "WordPress only
+    // through the layer"): the direct `wp_enqueue_style`/`wp_register_style` call sites this
+    // pattern already matched are being replaced by calls to this wrapper (imported with a
+    // short `use` alias in every call site seen so far) as that migration lands; the
+    // optional leading `\` also covers a call written with a leading-backslash class
+    // reference. The bare WP function names stay in the pattern — code outside the layer
+    // still calls them directly.
+    const pattern = /(?:wp_enqueue_style|wp_register_style|\\?WpAssets::enqueueStyle|\\?WpAssets::registerStyle)\s*\(.*?['"](?:assets\/)?css\/([a-z0-9-]+\.css)['"]/gs;
 
     for (const phpFile of listPhpFiles(path.join(ROOT_DIR, 'src'))) {
         const source = fs.readFileSync(phpFile, 'utf8');
