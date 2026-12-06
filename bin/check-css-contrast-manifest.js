@@ -17,8 +17,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const { productRoot } = require('../src/lib/product-root.js');
 
-const ROOT_DIR = process.env.PLATHIX_PRODUCT_ROOT ? path.resolve(process.env.PLATHIX_PRODUCT_ROOT) : process.cwd();
+const ROOT_DIR = productRoot();
 const MANIFEST_PATH = path.join(ROOT_DIR, 'bin', 'css-contrast-manifest.json');
 // Token dictionary — manifest data (`dictionary`, path from the product root); defaults to resources/css/plathix.css.
 const manifestDictionary = (() => { try { return JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8')).dictionary; } catch { return undefined; } })();

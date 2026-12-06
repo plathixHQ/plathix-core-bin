@@ -27,6 +27,7 @@
  */
 
 const { contrastRatio, hexToRgb, relativeLuminance } = require('./check-css-contrast-manifest.js');
+const { productRoot } = require('../src/lib/product-root.js');
 
 /** Generous timeout for page readiness: a heavily-loaded shared stand with many other
  * plugins active (WooCommerce, Elementor, etc.) was observed taking up to ~45s to fully
@@ -413,7 +414,7 @@ async function main() {
         // Lazy-required so --help/arg-validation work even without the Playwright browser
         // binary installed (NO_DEP axis, task 105).
         // Playwright — a product dependency, resolved from its root rather than the package.
-        ({ chromium } = require('module').createRequire(path.join(process.env.PLATHIX_PRODUCT_ROOT || process.cwd(), 'package.json'))('@playwright/test'));
+        ({ chromium } = require('module').createRequire(path.join(productRoot(), 'package.json'))('@playwright/test'));
     } catch (err) {
         console.error('wcag-contrast-scan: FAIL — @playwright/test is not available (NO_DEP). ' +
             'Install dependencies (npm ci) and the browser binary (npx playwright install chromium) first.');
@@ -424,7 +425,7 @@ async function main() {
     const fs = require('fs');
     let authStatePath = null;
     if (!args.login) {
-        authStatePath = args.authStatePath || path.resolve(process.env.PLATHIX_PRODUCT_ROOT || process.cwd(), 'tests/e2e/.auth/user.json');
+        authStatePath = args.authStatePath || path.resolve(productRoot(), 'tests/e2e/.auth/user.json');
         if (!fs.existsSync(authStatePath)) {
             console.error(`wcag-contrast-scan: FAIL — auth storageState not found at ${authStatePath}. ` +
                 'Run the e2e login setup first (see tests/e2e/global-setup.js), pass --auth-state, or use --login.');

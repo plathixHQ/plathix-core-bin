@@ -18,10 +18,11 @@
 
 const fs = require('fs');
 const path = require('path');
+const { productRoot } = require('../src/lib/product-root.js');
 
 const ROOT_DIR = process.env.MARKUPGATE_ROOT_DIR
     ? path.resolve(process.env.MARKUPGATE_ROOT_DIR)
-    : process.env.PLATHIX_PRODUCT_ROOT ? path.resolve(process.env.PLATHIX_PRODUCT_ROOT) : process.cwd();
+    : productRoot();
 
 const SCAN_DIRS = [
     path.join(ROOT_DIR, 'resources', 'js', 'admin-ui'),

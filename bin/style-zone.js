@@ -26,9 +26,10 @@
 
 const fs = require('fs');
 const path = require('path');
+const { productRoot } = require('../src/lib/product-root.js');
 
 // Product root — the working directory (the command is invoked from the root: `pnpm exec style-zone`) or PLATHIX_PRODUCT_ROOT.
-const ROOT_DIR = process.env.PLATHIX_PRODUCT_ROOT ? path.resolve(process.env.PLATHIX_PRODUCT_ROOT) : process.cwd();
+const ROOT_DIR = productRoot();
 const SOURCE_EXTENSIONS = ['.js', '.jsx', '.mjs', '.cjs'];
 
 /** Directories holding the stylesheet sources. `assets/` is build output, not a source. */
