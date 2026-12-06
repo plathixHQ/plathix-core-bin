@@ -21,8 +21,12 @@ async function graphFiles() {
   const root = productRoot();
   const outDir = path.join(root, 'node_modules', '.cache', 'js-mutate', `graph-${process.pid}`);
   const saved = { NODE_ENV: process.env.NODE_ENV, NODE_PATH: process.env.NODE_PATH };
+  const savedCwd = process.cwd();
   fs.mkdirSync(outDir, { recursive: true });
   try {
+    // The product's webpack config (and wp-scripts under it) reads package.json and entries relative to the working directory:
+    // the build runs from the product root wherever the command was started from.
+    process.chdir(root);
     process.env.NODE_ENV = 'development';
     applyToThisProcess();
     const wpConfig = require.resolve('@wordpress/scripts/config/webpack.config', { paths: [root] });
@@ -61,6 +65,7 @@ async function graphFiles() {
       });
     });
   } finally {
+    process.chdir(savedCwd);
     for (const [key, value] of Object.entries(saved)) {
       if (value === undefined) {
         delete process.env[key];
