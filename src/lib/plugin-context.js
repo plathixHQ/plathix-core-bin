@@ -44,19 +44,4 @@ function readProfile(dir) {
   };
 }
 
-/**
- * What the JS mutation tools know about a product — only data from the `mutation` key of its profile:
- * `js_runtime_roots` (directories of runtime code the mutated set must reach) and `js_canary_dir` (a directory inside the
- * product where the canary writes its throw-away fixtures). A product without them is refused, never guessed.
- */
-function readMutationProfile(root) {
-  const { file, data } = readProfileData(path.resolve(root));
-  const m = data.mutation;
-  const strings = (v) => Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'string' && x !== '');
-  if (!m || typeof m !== 'object' || !strings(m.js_runtime_roots) || typeof m.js_canary_dir !== 'string' || m.js_canary_dir === '') {
-    throw new Error(`profile ${file} requires mutation.js_runtime_roots (non-empty list of paths) and mutation.js_canary_dir (path)`);
-  }
-  return { jsRuntimeRoots: m.js_runtime_roots, jsCanaryDir: m.js_canary_dir };
-}
-
-module.exports = { detect, readMutationProfile };
+module.exports = { detect };

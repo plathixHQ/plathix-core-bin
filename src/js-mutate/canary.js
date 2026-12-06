@@ -8,15 +8,17 @@
  * set) must give exit 2, not 1 and not 0, and `verdict()` and `defineKind()` are checked on deliberately bad input. Without it
  * "everything caught" could mean "the mutator mutates nothing".
  *
- * What it knows about the product comes from the `mutation` key of the product profile (`js_canary_dir` — where the throw-away
- * fixtures are written, `js_runtime_roots` — the directories the mutated set must reach); the root is `product-root.js`.
+ * It knows nothing about the product's layout and keeps no list of directories: the fixtures live in a throw-away product of
+ * its own (a temporary directory that borrows only the real product's `node_modules`, so the real jest, babel and webpack run),
+ * and the real product is checked by what must hold for any product — the mutated set is the build graph, is not empty and
+ * holds no test or fixture file. The root is `product-root.js`.
  */
 
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { productRoot } = require('../lib/product-root.js');
-const { readMutationProfile } = require('../lib/plugin-context.js');
 const { KINDS, defineKind } = require('./kinds.js');
 const { verdict } = require('./verdict.js');
 const { runtimeFiles } = require('./runtime-files.js');
@@ -33,8 +35,8 @@ const fail = (msg) => {
 const check = (cond, msg) => (cond ? ok(msg) : fail(msg));
 
 /** Runs the mutator; the report comes from its last `js-mutate-report:` line. */
-function mutate(args) {
-  const r = spawnSync(process.execPath, [MUTATOR, ...args], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+function mutate(args, root) {
+  const r = spawnSync(process.execPath, [MUTATOR, ...args], { cwd: root, env: { ...process.env, PLATHIX_PRODUCT_ROOT: root }, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   const line = (r.stdout || '').split('\n').reverse().find((l) => l.startsWith('js-mutate-report: '));
   let report = null;
   try {
@@ -45,13 +47,25 @@ function mutate(args) {
   return { status: r.status, report, stderr: r.stderr };
 }
 
-/** The product's real data: the mutated set is the build graph; it reaches every declared runtime root and holds no tests. */
-async function realCoverage(profile) {
+/** What must hold for any product: the mutated set is the build graph, it is not empty and it holds no tests. */
+async function realCoverage() {
   const { files } = await runtimeFiles();
-  for (const dir of profile.jsRuntimeRoots) {
-    check(files.some((f) => f.startsWith(`${dir.replace(/\/$/, '')}/`)), `the mutated set includes ${dir}/**`);
-  }
+  check(files.length > 0, 'the mutated set of the product is not empty');
   check(!files.some((f) => /__tests__|__fixtures__|\.test\.js$/.test(f)), 'the mutated set holds no tests and no fixtures');
+}
+
+/**
+ * A throw-away product for the fixtures: its own config files, the real product's node_modules. Nothing is written into the
+ * real product, so the canary needs no directory of it and leaves nothing in it.
+ */
+function makeProduct() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plx-canary-'));
+  // The names are resolved when jest loads the files, where the pnpm-aware NODE_PATH of the product's jest shim is in force.
+  fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(dir, 'node_modules'));
+  fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"mutation-canary","version":"1.0.0","private":true}');
+  fs.writeFileSync(path.join(dir, 'babel.config.js'), "module.exports = { presets: [ require.resolve( '@wordpress/babel-preset-default' ) ] };\n");
+  fs.writeFileSync(path.join(dir, 'jest.config.js'), "module.exports = require( '@wordpress/jest-preset-default' );\n");
+  return dir;
 }
 
 function selfChecks() {
@@ -93,20 +107,19 @@ function selfChecks() {
 }
 
 async function main() {
-  const profile = readMutationProfile(ROOT);
-  const dir = profile.jsCanaryDir.replace(/\/$/, '');
-  const abs = path.join(ROOT, dir);
+  const product = makeProduct();
+  const dir = 'canary';
+  const abs = path.join(product, dir);
   const write = (rel, text) => {
     const file = path.join(abs, rel);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, text);
   };
-  const run = (kind, side) => mutate(['--all', '--kind', kind, '--files', `${dir}/${kind}/${side}/mod.js`, '--mode', 'block']);
+  const run = (kind, side) => mutate(['--all', '--kind', kind, '--files', `${dir}/${kind}/${side}/mod.js`, '--mode', 'block'], product);
 
   try {
-    fs.rmSync(abs, { recursive: true, force: true });
     selfChecks();
-    await realCoverage(profile);
+    await realCoverage();
 
     for (const kind of KINDS) {
       for (const side of ['weak', 'dense']) {
@@ -123,37 +136,37 @@ async function main() {
 
     // Tool failures are exit 2, not "survived" (1) and not "success" (0).
     const first = KINDS[0].id;
-    const unknown = mutate(['--all', '--kind', 'no-such-kind', '--files', `${dir}/${first}/weak/mod.js`]);
+    const unknown = mutate(['--all', '--kind', 'no-such-kind', '--files', `${dir}/${first}/weak/mod.js`], product);
     check(unknown.status === 2, 'an unknown mutation kind → exit 2');
-    const missing = mutate(['--all', '--files', `${dir}/${first}/no-such-file.js`]);
+    const missing = mutate(['--all', '--files', `${dir}/${first}/no-such-file.js`], product);
     check(missing.status === 2, 'a missing file → exit 2');
 
     write('red/mod.js', KINDS[0].example.code);
     write('red/__tests__/red.test.js', "it( 'red on its own', () => { expect( 1 ).toBe( 2 ); } );\nrequire( '../mod.js' );\n");
-    const red = mutate(['--all', '--kind', first, '--files', `${dir}/red/mod.js`]);
+    const red = mutate(['--all', '--kind', first, '--files', `${dir}/red/mod.js`], product);
     check(red.status === 2, 'a red baseline → exit 2 (a weak test cannot "survive" because of a red baseline)');
 
     // The product dies of an uncaught error outside a test (an unhandled rejection): jest cannot write the result, but this is
     // behaviour the mutant broke, not an environment failure — the mutant is caught, and the report counts it separately.
     write('uncaught/mod.js', 'export function seven() {\n    return 7;\n}\n');
     write('uncaught/__tests__/uncaught.test.js', "import { seven } from '../mod.js';\nafterAll( () => {\n\tif ( seven() !== 7 ) {\n\t\tPromise.reject( new TypeError( 'late' ) );\n\t}\n} );\nit( 'seven is a number', () => { expect( typeof seven() ).toBe( 'number' ); } );\n");
-    const uncaught = mutate(['--all', '--kind', 'return-undefined', '--files', `${dir}/uncaught/mod.js`]);
+    const uncaught = mutate(['--all', '--kind', 'return-undefined', '--files', `${dir}/uncaught/mod.js`], product);
     check(uncaught.status === 0 && uncaught.report && uncaught.report.uncaught === 1 && uncaught.report.caught === 1 && uncaught.report.crashed === 0,
       'an uncaught product error on a mutant → caught, counted separately');
 
     // A file without a single mutant: "nothing was checked" is not a success.
     write('empty/mod.js', 'export const x = 1;\n');
     write('empty/__tests__/empty.test.js', "import { x } from '../mod.js';\nit( 'x', () => { expect( x ).toBe( 1 ); } );\n");
-    const empty = mutate(['--all', '--files', `${dir}/empty/mod.js`]);
+    const empty = mutate(['--all', '--files', `${dir}/empty/mod.js`], product);
     check(empty.status === 2, 'an empty set of mutants → exit 2');
 
     // jest dies on a mutant (the process ends without a result): a tool failure, not "caught"; an old mutator counted any non-zero code as caught.
     write('crash/mod.js', 'export function seven() {\n    return 7;\n}\n');
     write('crash/__tests__/crash.test.js', "import { seven } from '../mod.js';\nif ( seven() !== 7 ) {\n\tprocess.exit( 9 );\n}\nit( 'seven', () => { expect( seven() ).toBe( 7 ); } );\n");
-    const crash = mutate(['--all', '--kind', 'return-undefined', '--files', `${dir}/crash/mod.js`]);
+    const crash = mutate(['--all', '--kind', 'return-undefined', '--files', `${dir}/crash/mod.js`], product);
     check(crash.status === 2 && crash.report && crash.report.crashed === 1 && crash.report.caught === 0, 'jest died on a mutant → exit 2, not "caught"');
   } finally {
-    fs.rmSync(abs, { recursive: true, force: true });
+    fs.rmSync(product, { recursive: true, force: true });
   }
   process.exit(failed ? 1 : 0);
 }
