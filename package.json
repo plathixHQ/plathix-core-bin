@@ -31,7 +31,9 @@
     "check-css-contrast-manifest": "bin/check-css-contrast-manifest.js",
     "check-e2e-skipped-count": "bin/check-e2e-skipped-count.js",
     "check-js-coverage": "bin/check-js-coverage.js",
-    "wcag-contrast-scan": "bin/wcag-contrast-scan.js"
+    "wcag-contrast-scan": "bin/wcag-contrast-scan.js",
+    "js-mutate": "bin/js-mutate.js",
+    "js-mutate-canary": "bin/js-mutate-canary.js"
   },
   "files": [
     "bin",

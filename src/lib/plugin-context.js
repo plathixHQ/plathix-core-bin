@@ -21,14 +21,18 @@ function detect(root, profileRoot = root) {
   throw new Error(`main plugin file not found (no *.php with a "Plugin Name:" header) in ${dir}`);
 }
 
-function readProfile(dir) {
+/** Parsed `bin/product-profile.json` of a product directory — the one place that opens the file. */
+function readProfileData(dir) {
   const file = path.join(dir, 'bin/product-profile.json');
-  let data;
   try {
-    data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return { file, data: JSON.parse(fs.readFileSync(file, 'utf8')) };
   } catch {
     throw new Error(`product profile is missing or could not be parsed: ${file}`);
   }
+}
+
+function readProfile(dir) {
+  const { file, data } = readProfileData(dir);
   if (typeof data.version_constant !== 'string' || data.version_constant === '' || typeof data.readme_stable_tag !== 'boolean') {
     throw new Error(`profile ${file} requires version_constant (string) and readme_stable_tag (boolean)`);
   }
