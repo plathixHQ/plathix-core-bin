@@ -202,7 +202,7 @@ function stage(root, stageDir, profile, allowFile, stripRules) {
     return (trackedSet.has(`bin/${rel}`) || fs.existsSync(f)) && fs.statSync(f, { throwIfNoEntry: false })?.isFile() ? f : null;
   };
   const roots = [...profile.binRoots];
-  for (const manifest of ['package.json', 'Makefile']) {
+  for (const manifest of ['package.json', 'composer.json', 'Makefile']) {
     const m = path.join(stageDir, manifest);
     if (!fs.existsSync(m)) {
       continue;
