@@ -26,6 +26,8 @@
  * the project already requires for its own a11y discipline ([internal] line).
  */
 
+const path = require('path');
+const fs = require('fs');
 const { contrastRatio, hexToRgb, relativeLuminance } = require('./check-css-contrast-manifest.js');
 const { productRoot } = require('../src/lib/product-root.js');
 
@@ -416,13 +418,15 @@ async function main() {
         // Playwright — a product dependency, resolved from its root rather than the package.
         ({ chromium } = require('module').createRequire(path.join(productRoot(), 'package.json'))('@playwright/test'));
     } catch (err) {
-        console.error('wcag-contrast-scan: FAIL — @playwright/test is not available (NO_DEP). ' +
-            'Install dependencies (npm ci) and the browser binary (npx playwright install chromium) first.');
+        // NO_DEP only for a missing module; any other failure of the lookup is reported as itself, not as a missing dependency.
+        const missing = err && err.code === 'MODULE_NOT_FOUND';
+        console.error(missing
+            ? 'wcag-contrast-scan: FAIL — @playwright/test is not available (NO_DEP). ' +
+              'Install dependencies (npm ci) and the browser binary (npx playwright install chromium) first.'
+            : `wcag-contrast-scan: FAIL — loading @playwright/test failed: ${err && err.message}`);
         process.exit(1);
     }
 
-    const path = require('path');
-    const fs = require('fs');
     let authStatePath = null;
     if (!args.login) {
         authStatePath = args.authStatePath || path.resolve(productRoot(), 'tests/e2e/.auth/user.json');
