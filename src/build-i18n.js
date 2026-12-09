@@ -90,7 +90,7 @@ function update(root, cfg, wp, work, out) {
   buildPot(root, cfg, wp, pot, out);
   fs.mkdirSync(path.join(root, 'languages'), { recursive: true });
   writeCanonical(root, cfg, pot, path.join(root, 'languages'));
-  out.write(`build-i18n.sh: catalogs updated in languages/ — translate the empty msgstr entries, then commit languages/${cfg.domain}-*.po.\n`);
+  out.write(`build-i18n: catalogs updated in languages/ — translate the empty msgstr entries, then commit languages/${cfg.domain}-*.po.\n`);
   return 0;
 }
 
@@ -102,7 +102,7 @@ function trackedLanguagesAreCatalogs(root, cfg, err) {
   let ok = true;
   for (const file of exec('git', ['-C', root, 'ls-files', '--', 'languages']).output.split('\n')) {
     if (file !== '' && !allowed.includes(file)) {
-      err.write(`build-i18n.sh --check: ${file} is tracked, but only the catalogs languages/${cfg.domain}-<locale>.po belong in git (everything else is a build output).\n`);
+      err.write(`build-i18n --check: ${file} is tracked, but only the catalogs languages/${cfg.domain}-<locale>.po belong in git (everything else is a build output).\n`);
       ok = false;
     }
   }
@@ -120,12 +120,12 @@ function check(root, cfg, wp, work, err) {
     const expected = path.join(work, 'expected', name);
     const actual = path.join(root, 'languages', name);
     if (!fs.existsSync(actual)) {
-      err.write(`build-i18n.sh --check: languages/${name} is missing.\n`);
+      err.write(`build-i18n --check: languages/${name} is missing.\n`);
       rc = 1;
       continue;
     }
     if (!fs.readFileSync(expected).equals(fs.readFileSync(actual))) {
-      err.write(`build-i18n.sh --check: languages/${name} is not what 'bash bin/build-i18n.sh' writes (a code string missing, a stale string, or a non-canonical layout):\n`);
+      err.write(`build-i18n --check: languages/${name} is not what 'build-i18n' writes (a code string missing, a stale string, or a non-canonical layout):\n`);
       err.write(`${exec('diff', ['-u', actual, expected]).output.trimEnd().split('\n').slice(0, 60).join('\n')}\n`);
       rc = 1;
     }
@@ -134,7 +134,7 @@ function check(root, cfg, wp, work, err) {
     rc = 1;
   }
   if (rc !== 0) {
-    err.write(`Fix: bash bin/build-i18n.sh (rewrites the catalogs canonically), translate, commit languages/${cfg.domain}-*.po.\n`);
+    err.write(`Fix: pnpm run build:i18n (build-i18n <repository root>; rewrites the catalogs canonically), translate, commit languages/${cfg.domain}-*.po.\n`);
   }
   return rc;
 }

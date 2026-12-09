@@ -77,7 +77,7 @@ function mergeBundles(dir, domain, bundleMap) {
       const target = path.join(dir, `${domain}-${locale}-${crypto.createHash('md5').update(bundle).digest('hex')}.json`);
       const out = {
         'translation-revision-date': '',
-        generator: 'build-i18n.sh (bundle merge)',
+        generator: 'build-i18n (bundle merge)',
         source: bundle,
         domain: 'messages',
         locale_data: { messages },
