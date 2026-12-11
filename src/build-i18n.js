@@ -134,7 +134,7 @@ function check(root, cfg, wp, work, err) {
     rc = 1;
   }
   if (rc !== 0) {
-    err.write(`Fix: pnpm run build:i18n (build-i18n <repository root>; rewrites the catalogs canonically), translate, commit languages/${cfg.domain}-*.po.\n`);
+    err.write(`Fix: build-i18n <repository root> (rewrites the catalogs canonically), translate, commit languages/${cfg.domain}-*.po.\n`);
   }
   return rc;
 }

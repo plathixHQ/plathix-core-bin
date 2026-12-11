@@ -55,7 +55,7 @@ function originSlug(repo) {
 /**
  * Commit status for the `main-guard` context (GitHub combined status API via `gh`) — the same guard that protects
  * writes to `main` (`.github/workflows/main-guard.yml`, `bin/main-guard.py`), not a specific workflow run: the name and
- * structure of the CI workflow change (issue sybered/plathix#1716 replaced `push`+`CI` with PR merges), while the status
+ * structure of the CI workflow change (`push`+`CI` were once replaced with PR merges), while the status
  * context the guard marks the `main` tip with is a contract, not an implementation detail. PASS — `state: success`; otherwise, the reason.
  * `PLX_PUBLISH_SKIP_CI_GATE=1` — explicit bypass, recorded in the log.
  */
