@@ -14,6 +14,9 @@
     "ci-wp-env-start": "bin/ci-wp-env-start.js",
     "ci-wp-core-snapshot": "bin/ci-wp-core-snapshot.js",
     "ci-node-modules-sync": "bin/ci-node-modules-sync.js",
+    "ci-node-modules-slice": "bin/ci-node-modules-slice.js",
+    "ci-full-run": "bin/ci-full-run.js",
+    "ci-stand-gc": "bin/ci-stand-gc.js",
     "check-library-freshness": "bin/check-library-freshness.js",
     "check-archive-owner-index": "bin/check-archive-owner-index.js",
     "build-assets": "bin/build-assets.js",
@@ -33,7 +36,8 @@
     "check-js-coverage": "bin/check-js-coverage.js",
     "wcag-contrast-scan": "bin/wcag-contrast-scan.js",
     "js-mutate": "bin/js-mutate.js",
-    "js-mutate-canary": "bin/js-mutate-canary.js"
+    "js-mutate-canary": "bin/js-mutate-canary.js",
+    "stand-cli-token-smoke": "bin/stand-cli-token-smoke.js"
   },
   "files": [
     "bin",

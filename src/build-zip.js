@@ -11,6 +11,7 @@ const { run: exec } = require('./lib/run');
 const { matches } = require('./lib/fnmatch');
 const { which } = require('./lib/run');
 const { findGate } = require('./lib/gates');
+const { devToolsAutoload } = require('./lib/dev-tools');
 
 const STEPS = {};
 
@@ -222,7 +223,14 @@ STEPS['generated-assets'] = (c, p = {}) => {
 };
 
 STEPS['strip-comments'] = (c, p) => {
-  const code = node(bin('strip-comments'), [p && p.path ? path.join(c.tree, p.path) : c.tree, `--autoload=${path.join(c.root, 'vendor/autoload.php')}`]);
+  // The JS lexer (Peast) comes from the product's development-tools installation, not the plugin's vendor/.
+  let autoload;
+  try {
+    autoload = devToolsAutoload(c.root);
+  } catch (error) {
+    fail(`comment strip: ${error.message}`);
+  }
+  const code = node(bin('strip-comments'), [p && p.path ? path.join(c.tree, p.path) : c.tree, `--autoload=${autoload}`]);
   if (code !== 0) {
     fail('comment strip failed.');
   }
@@ -258,7 +266,7 @@ STEPS['normalize-permissions'] = (c) => {
 
 const sha256 = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 
-/** Product verification command (`vendor/bin/<name>`); substitutions `{repo}`, `{zip}`, `{stage}`, `{tree}`, `{i18n}`, `{version}`. */
+/** Product verification command (`bin/<name>` of the product's tool installation, `findGate`); substitutions `{repo}`, `{zip}`, `{stage}`, `{tree}`, `{i18n}`, `{version}`. */
 function runGate(c, name, args, vars, { failOnOutput = false } = {}) {
   const { command, candidates } = findGate(c.root, name);
   if (command === undefined) {

@@ -107,7 +107,9 @@ function run(argv, out, err) {
       }
     }
   }
-  const rc = step('npx', ['wp-scripts', 'build'], root);
+  // wp-scripts from the tool installation on PATH, not `npx`: npx looks only into the product's own node_modules/.bin,
+  // and a product may run the tools of another installation (PRO uses Free's).
+  const rc = step('wp-scripts', ['build'], root);
   if (rc !== 0) {
     return rc;
   }

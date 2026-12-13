@@ -1,5 +1,16 @@
 'use strict';
 
+const { devToolsAutoload } = require('./lib/dev-tools');
+
+/** The JS lexer's autoloader of the product's tool installation, or a path that does not exist (the caller reports it). */
+function devToolsAutoloadOrNone(root) {
+  try {
+    return devToolsAutoload(root);
+  } catch {
+    return path.join(root, 'tests', 'dev-tools.php');
+  }
+}
+
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
@@ -105,7 +116,7 @@ function run(argv, out, err) {
   const opts = argv.filter((a) => a.startsWith('--'));
   const pos = argv.filter((a) => !a.startsWith('--'));
   const opt = (name) => (opts.find((o) => o.startsWith(`--${name}=`)) || '').slice(name.length + 3);
-  const autoload = opt('autoload') || path.join(process.cwd(), 'vendor/autoload.php');
+  const autoload = opt('autoload') || devToolsAutoloadOrNone(process.cwd());
   try {
     if (opts.includes('--string')) {
       const kind = commentKind(pos[0] || '');
