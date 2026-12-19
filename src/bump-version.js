@@ -30,13 +30,18 @@ function replace(pattern, text, replacement, what) {
 const mainFileText = (text, version) =>
   replace(new RegExp(`^(.*\\*[ \\t]*Version:[ \\t]*)${VERSION}`, 'gm'), text, (m) => m[1] + version, '`Version:` header');
 
-const bootstrapText = (text, constant, version) =>
-  replace(
-    new RegExp(`(define\\(\\s*'${constant}',\\s*')${VERSION}(')`, 'g'),
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+
+/** The line of the profile's version place: the template matched literally, `{version}` by a clean version. */
+const placeText = (text, place, version) => {
+  const [before, after] = place.template.split('{version}');
+  return replace(
+    new RegExp(`(${escapeRegExp(before)})${VERSION}(${escapeRegExp(after)})`, 'g'),
     text,
     (m) => m[1] + version + m[2],
-    `constant ${constant}`,
+    `${place.template} in ${place.file}`,
   );
+};
 
 const readmeText = (text, version) =>
   replace(new RegExp(`(Stable tag:[ \\t]*)${VERSION}`, 'g'), text, (m) => m[1] + version, '`Stable tag:`');
@@ -60,7 +65,7 @@ function run(args, out, err) {
   }
   try {
     const ctx = detect(root, profileArg ? profileArg.slice(10) : root);
-    const files = [ctx.mainFile, 'includes/bootstrap.php'];
+    const files = [...new Set([ctx.mainFile, ctx.versionPlace.file])];
     if (ctx.hasReadmeStableTag) {
       files.push('readme.txt');
     }
@@ -76,10 +81,8 @@ function run(args, out, err) {
     if (current === null) {
       throw new Error(`could not find current Version in ${path.join(ctx.root, ctx.mainFile)}`);
     }
-    const next = {
-      [ctx.mainFile]: mainFileText(old[ctx.mainFile], version),
-      'includes/bootstrap.php': bootstrapText(old['includes/bootstrap.php'], ctx.versionConstant, version),
-    };
+    const next = { [ctx.mainFile]: mainFileText(old[ctx.mainFile], version) };
+    next[ctx.versionPlace.file] = placeText(next[ctx.versionPlace.file] ?? old[ctx.versionPlace.file], ctx.versionPlace, version);
     if (ctx.hasReadmeStableTag) {
       next['readme.txt'] = readmeText(old['readme.txt'], version);
     }
